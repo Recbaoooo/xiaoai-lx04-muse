@@ -110,8 +110,25 @@ export function VoiceTab({ dashboard, config, onUpdateVoice, onToast }: VoiceTab
               </div>
             </div>
           </div>
-          <span className={`chip ${vb?.kws_ready ? 'ok' : 'warn'}`}>
-            {vb?.kws_ready ? 'KWS 模型就绪' : 'KWS 未就绪'}
+          <span
+            className={`chip ${vb?.kws_ready ? 'ok' : 'warn'}`}
+            title={!vb?.kws_ready && vb?.kws_reason ? `原因：${vb.kws_reason}` : undefined}
+          >
+            {vb?.kws_ready
+              ? 'KWS 模型就绪'
+              : `KWS 未就绪${
+                  vb?.kws_reason === 'models_missing'
+                    ? '（未下载模型）'
+                    : vb?.kws_reason === 'sherpa_onnx_not_installed'
+                      ? '（未安装 sherpa-onnx）'
+                      : vb?.kws_reason === 'disabled'
+                        ? '（纯面板模式未启用）'
+                        : vb?.kws_reason === 'models_incomplete'
+                          ? '（模型文件不完整）'
+                          : vb?.kws_reason
+                            ? `（${vb.kws_reason}）`
+                            : ''
+                }`}
           </span>
         </div>
 

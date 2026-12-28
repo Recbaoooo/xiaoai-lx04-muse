@@ -46,7 +46,6 @@ LX04 (:bridge) ── ws://<SERVER_IP>:8088/ws/voice ──► lx04-panel.servic
 
    [Service]
    Environment=PYTHONUNBUFFERED=1
-   Environment=MUSE_WAKEWORD_LIBRARY=/opt/musegadget/lib/libmuse_wakeword.so
    ExecStart=/opt/musegadget/venv/bin/python /opt/musegadget/lx04_voice_bridge.py
    Restart=always
    RestartSec=3
@@ -67,7 +66,7 @@ LX04 (:bridge) ── ws://<SERVER_IP>:8088/ws/voice ──► lx04-panel.servic
 
 ---
 
-> **提示**：一台服务端默认对应一台 LX04 音箱（`lx04-muse-voice.service` 为单设备连接设计）。可选在服务端设置 `LX04_API_TOKEN` 环境变量以保护 `/ws/voice` 握手。
+> **提示**：一台服务端默认对应一台 LX04 音箱（`lx04-muse-voice.service` 为单设备连接设计）。可选在服务端设置 `LX04_API_TOKEN` 环境变量以保护 `/ws/voice` 握手（服务端使用恒定时间比对，并在启动日志与 `/admin` 顶部展示鉴权状态）；设置后请同步执行 `./scripts/deploy-lx04.sh --server http://<服务器IP>:8088 --voice-token <TOKEN>` 将同一令牌写入音箱 `voice_token.conf`。
 
 ## 与原生小爱同学共存
 

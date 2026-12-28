@@ -15,7 +15,7 @@ DEFAULT_BACKUPS = ROOT_DIR / "backups" / "stock_critical"
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Restore stock boot (and optionally seccfg) via BROM")
-    parser.add_argument("--slot", choices=("a", "b"), default="a", help="Slot to restore (default: a)")
+    parser.add_argument("--slot", choices=("a", "b"), required=True, help="Slot to restore (must specify explicitly: a or b)")
     parser.add_argument("--backups", type=Path, default=DEFAULT_BACKUPS, help="Stock backup dir")
     parser.add_argument("--restore-seccfg", action="store_true", help="Also restore original seccfg (re-lock)")
     parser.add_argument("--mtk", type=Path, default=DEFAULT_MTK, help="Path to mtkclient/mtk.py")

@@ -44,7 +44,7 @@ def _find_part(backup_dir: Path, part: str) -> Path | None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Unlock seccfg and flash patched boot_<slot> via BROM")
-    parser.add_argument("--slot", choices=("a", "b"), default="a", help="Target slot (default: a)")
+    parser.add_argument("--slot", choices=("a", "b"), required=True, help="Target slot (must specify explicitly: a or b)")
     parser.add_argument("--img", type=Path, default=DEFAULT_IMG, help="Patched boot image")
     parser.add_argument("--backups", type=Path, default=DEFAULT_BACKUPS, help="Stock backup dir (verified present)")
     parser.add_argument("--mtk", type=Path, default=DEFAULT_MTK, help="Path to mtkclient/mtk.py")

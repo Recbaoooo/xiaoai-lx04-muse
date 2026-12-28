@@ -97,6 +97,7 @@ export interface NetworkData {
   router_load: string;
   router_mem_pct: number;
   router_ok: boolean;
+  router_label?: string;
 }
 
 export interface HomelabData {
@@ -163,6 +164,7 @@ export interface VoiceBridgeData {
   sensitivity: WakeSensitivity | string;
   wakes: number;
   kws_ready: boolean;
+  kws_reason?: string;
   kws_keywords: string[];
   last_keyword: string;
 }
@@ -176,6 +178,8 @@ export interface DashboardData {
   display_mode: DisplayMode;
   active_layout_id: string;
   active_layout: LayoutPreset;
+  auth_warning?: string;
+  voice_token_enabled?: boolean;
   theme: {
     mode: ThemeMode;
     effective: EffectiveTheme;

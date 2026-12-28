@@ -20,16 +20,25 @@
 
 ## 方式 B：Docker 一键部署（纯信息面板模式）
 
-> **⚠️ 重要安全提示**：Linux 下 Docker 发布的端口（`-p 8088:8088`）**不受 `ufw` `INPUT` 规则管辖**！部署前建议把 `docker-compose.yml` 中的 `ports:` 改为绑定你的局域网网卡 IP（例如 `"192.168.1.10:8088:8088"`），或使用 `DOCKER-USER` iptables 规则限制来源网段。
+> **⚠️ 重要安全提示**：Linux 下 Docker 发布的端口（`-p 8088:8088`）**不受 `ufw` `INPUT` 规则管辖**！部署前请复制 `.env.example` 为 `.env` 并将 `LX04_PUBLISH` 绑定到你的局域网网卡 IP（例如 `LX04_PUBLISH=192.168.1.10:8088:8088`），或使用 `DOCKER-USER` iptables 规则限制来源网段。如需保护 `/ws/voice`，可在 `.env` 中设置 `LX04_API_TOKEN` 并用 `deploy-lx04.sh --voice-token <TOKEN>` 下发到音箱。
 
 适合群晖 / 飞牛 / NAS 等仅运行 Docker 的环境：
 
 ```bash
+cp .env.example .env   # 推荐：修改 LX04_PUBLISH 为宿主机局域网 IP
 docker compose up -d
 ```
 
 容器自动把所有个人配置、上传头像、状态视频和背景持久化挂载到 `./data/`。
 > 如需接入 Meta Muse 实时语音或宿主机 systemd 服务监控，请使用方式 A。
+
+### 依赖清单对照
+
+| 部署模式 | 使用的依赖文件 | 是否含 `sherpa-onnx` |
+|---|---|---|
+| Linux 裸机纯面板（`install-server.sh`） | `homelab-panel/requirements.txt` | 否 |
+| Linux 裸机含离线唤醒（`install-server.sh --with-models`） | `requirements.txt` + `requirements-kws.txt` | 是 |
+| Docker 纯面板（`Dockerfile`） | `homelab-panel/requirements-docker.txt` | 否（KWS 自动停用并显示 `sherpa_onnx_not_installed`） |
 
 ---
 
@@ -41,11 +50,11 @@ docker compose up -d
 2. **布局（12×6 自由网格）**：
    - 11 种小组件（时钟、纯时钟、纯日期、天气、助手形象、网络、Homelab、服务墙、极简状态条、自由放置快捷按钮栏、自定义文字）；
    - 拖拽移动、右下角缩放、字体缩放、多预设一键切换；
-   - 每个预设独立支持自定义背景（纯色 / 渐变 / 上传图片，自动裁切为 `800×480` JPEG）。
+   - 每个预设独立支持自定义背景（纯色 / 渐变 / 上传图片：浏览器端裁切为 `800×480` JPEG，服务端大小上限 2.5 MB）；
 3. **语音**：切换「Meta Muse 实时语音 / 仅信息面板」、调节灵敏度与增益、增删自定义中文唤醒词（声韵拼音 + 名称）、TTS 音色试听、固定旁聊 UUID。
 4. **面板**：
    - 自定义助手名称（全站实时同步）；
-   - 切换内置预设（「极光灵球」「桌面小机器人」）或上传自定义头像与可选 3 个 MP4 状态视频（不传视频时自动降级为静态图 + 呼吸光晕）；
+   - 切换内置预设（「极光灵球」「桌面小机器人」）或上传自定义头像（浏览器端裁切为 `512×512`，服务端上限 4 MB 图片）与可选 3 个 MP4 状态视频（服务端上限 8 MB，不传视频时自动降级为静态图 + 呼吸光晕）；
    - 配置天气城市与经纬度；
    - **可选路由器 SSH 采集**：`router_ssh_host` 留空即自动关闭 SSH 遥测，仅显示公网延迟与本机 CPU/内存；
    - **自定义 systemd 服务监控列表**：可自由增删 `system` 或 `user` 级服务。

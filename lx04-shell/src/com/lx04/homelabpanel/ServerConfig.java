@@ -22,6 +22,7 @@ public final class ServerConfig {
     private static final String TAG = "LX04Config";
     private static final String FILE_NAME = "server.conf";
     private static final String NAME_FILE = "mascot_name.conf";
+    private static final String TOKEN_FILE = "voice_token.conf";
 
     private ServerConfig() {}
 
@@ -154,6 +155,29 @@ public final class ServerConfig {
         if (clean.isEmpty()) return;
         if (clean.length() > 16) clean = clean.substring(0, 16);
         writeTextAtomic(new File(ctx.getFilesDir(), NAME_FILE), clean);
+    }
+
+    private static String sanitizeToken(String raw) {
+        if (raw == null) return "";
+        String s = raw.replace("\r", "").replace("\n", "").trim();
+        return s;
+    }
+
+    public static String getVoiceToken(Context ctx) {
+        return sanitizeToken(readTextWithBackup(new File(ctx.getFilesDir(), TOKEN_FILE)));
+    }
+
+    public static boolean saveVoiceToken(Context ctx, String rawToken) {
+        String clean = sanitizeToken(rawToken);
+        File primary = new File(ctx.getFilesDir(), TOKEN_FILE);
+        File bak = new File(ctx.getFilesDir(), TOKEN_FILE + ".bak");
+        if (clean.isEmpty()) {
+            boolean ok = true;
+            if (primary.exists()) ok = primary.delete() && ok;
+            if (bak.exists()) bak.delete();
+            return ok;
+        }
+        return writeTextAtomic(primary, clean);
     }
 
     private static String readTextWithBackup(File f) {

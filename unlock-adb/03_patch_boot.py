@@ -89,7 +89,7 @@ def _verify_final_boot(img_path: Path, magiskboot: Path) -> tuple[int, int, int]
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Offline patch XiaoAI LX04 boot image with Magisk v27.0 + root ADB v4")
-    parser.add_argument("--slot", choices=("a", "b"), default="a", help="Active A/B slot (default: a)")
+    parser.add_argument("--slot", choices=("a", "b"), required=True, help="Active A/B slot (must specify explicitly: a or b)")
     parser.add_argument("--boot", type=Path, help="Explicit stock boot_<slot>.bin path")
     parser.add_argument("--backups", type=Path, default=DEFAULT_BACKUP_DIR, help="Stock backup dir")
     parser.add_argument("--magisk-apk", type=Path, required=True, help="Path to official Magisk-v27.0.apk")

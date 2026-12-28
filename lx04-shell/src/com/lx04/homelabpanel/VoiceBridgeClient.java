@@ -48,6 +48,7 @@ public final class VoiceBridgeClient {
     private final String host;
     private final int port;
     private final String path;
+    private final String authToken;
     private final Runnable onWakeChime;
     private final AudioManager audioManager;
     private final SecureRandom rng = new SecureRandom();
@@ -82,10 +83,15 @@ public final class VoiceBridgeClient {
     }
 
     public VoiceBridgeClient(Context context, String host, int port, String path, Runnable onWakeChime) {
+        this(context, host, port, path, "", onWakeChime);
+    }
+
+    public VoiceBridgeClient(Context context, String host, int port, String path, String authToken, Runnable onWakeChime) {
         this.context = context.getApplicationContext();
         this.host = host;
         this.port = port;
         this.path = path;
+        this.authToken = (authToken == null) ? "" : authToken.replace("\r", "").replace("\n", "").trim();
         this.onWakeChime = onWakeChime;
         this.audioManager = (AudioManager) this.context.getSystemService(Context.AUDIO_SERVICE);
         this.chimePcm = buildChimePcm24k();
@@ -163,13 +169,15 @@ public final class VoiceBridgeClient {
         byte[] keyBytes = new byte[16];
         rng.nextBytes(keyBytes);
         String wsKey = Base64.encodeToString(keyBytes, Base64.NO_WRAP);
+        String tokenHeader = authToken.isEmpty() ? "" : ("X-LX04-Token: " + authToken + "\r\n");
         String req =
             "GET " + path + " HTTP/1.1\r\n" +
             "Host: " + host + ":" + port + "\r\n" +
             "Upgrade: websocket\r\n" +
             "Connection: Upgrade\r\n" +
             "Sec-WebSocket-Key: " + wsKey + "\r\n" +
-            "Sec-WebSocket-Version: 13\r\n\r\n";
+            "Sec-WebSocket-Version: 13\r\n" +
+            tokenHeader + "\r\n";
         synchronized (sendLock) {
             out.write(req.getBytes("US-ASCII"));
             out.flush();
@@ -183,7 +191,7 @@ public final class VoiceBridgeClient {
         while ((line = readAsciiLine(rawIn)) != null && line.length() > 0) {
             // Drain headers
         }
-        Log.i(TAG, "WebSocket connected to ws://" + host + ":" + port + path);
+        Log.i(TAG, "WebSocket connected to ws://" + host + ":" + port + path + (authToken.isEmpty() ? "" : " (token auth)"));
 
         // Start capture thread bound to this socket
         final AtomicBoolean sessionAlive = new AtomicBoolean(true);

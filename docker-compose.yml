@@ -15,12 +15,13 @@ services:
     cap_add:
       - NET_RAW
     ports:
-      - "8088:8088"
+      - "${LX04_PUBLISH:-8088:8088}"
     volumes:
       - ./data:/app/data
     environment:
       - TZ=Asia/Shanghai
       - LX04_DATA_DIR=/app/data
+      - LX04_API_TOKEN=${LX04_API_TOKEN:-}
     logging:
       driver: json-file
       options:

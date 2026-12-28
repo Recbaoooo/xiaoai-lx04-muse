@@ -6,6 +6,8 @@ ADB_SERIAL=""
 SERVER_URL=""
 APK_PATH="$REPO_DIR/lx04-shell/build/lx04-panel.apk"
 WIFI_ADB_MODE="keep"
+VOICE_TOKEN=""
+VOICE_TOKEN_MODE="keep"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -14,12 +16,21 @@ while [[ $# -gt 0 ]]; do
     --apk) APK_PATH="$2"; shift 2 ;;
     --wifi-adb) WIFI_ADB_MODE="enable"; shift ;;
     --no-wifi-adb) WIFI_ADB_MODE="disable"; shift ;;
+    --voice-token) VOICE_TOKEN="$2"; VOICE_TOKEN_MODE="set"; shift 2 ;;
+    --clear-voice-token) VOICE_TOKEN=""; VOICE_TOKEN_MODE="clear"; shift ;;
     *)
-      echo "Usage: $0 --server http://LAN_IP:8088 [--adb SERIAL_OR_IP] [--apk PATH] [--wifi-adb|--no-wifi-adb]" >&2
+      echo "Usage: $0 --server http://LAN_IP:8088 [--adb SERIAL_OR_IP] [--apk PATH] [--wifi-adb|--no-wifi-adb] [--voice-token TOKEN|--clear-voice-token]" >&2
       exit 1
       ;;
   esac
 done
+
+if [ "$VOICE_TOKEN_MODE" = "set" ]; then
+  if [ -z "$VOICE_TOKEN" ] || ! [[ "$VOICE_TOKEN" =~ ^[^[:space:]]+$ ]]; then
+    echo "[错误] --voice-token 不能为空且不能包含空白或换行符。" >&2
+    exit 1
+  fi
+fi
 
 if [ -z "$SERVER_URL" ]; then
   echo "[错误] 必须指定 --server http://<服务器IP>:8088" >&2
@@ -78,6 +89,13 @@ echo "=== [4/4] 写入 server.conf（root 权威写入）并重启面板 ==="
 APP_UID="$("${ADB[@]}" shell "stat -c %u /data/data/com.lx04.homelabpanel" | tr -d '\r' | head -n 1)"
 if [[ "$APP_UID" =~ ^[0-9]+$ ]]; then
   "${ADB[@]}" shell "mkdir -p /data/data/com.lx04.homelabpanel/files && printf '%s' '$NORMALIZED_URL' > /data/data/com.lx04.homelabpanel/files/server.conf && chown $APP_UID:$APP_UID /data/data/com.lx04.homelabpanel/files /data/data/com.lx04.homelabpanel/files/server.conf && chmod 0600 /data/data/com.lx04.homelabpanel/files/server.conf"
+  if [ "$VOICE_TOKEN_MODE" = "set" ]; then
+    echo "=== 写入 /ws/voice 访问令牌到 voice_token.conf（不回显内容）==="
+    printf '%s' "$VOICE_TOKEN" | "${ADB[@]}" shell "cat > /data/data/com.lx04.homelabpanel/files/voice_token.conf && chown $APP_UID:$APP_UID /data/data/com.lx04.homelabpanel/files/voice_token.conf && chmod 0600 /data/data/com.lx04.homelabpanel/files/voice_token.conf"
+  elif [ "$VOICE_TOKEN_MODE" = "clear" ]; then
+    echo "=== 清除 voice_token.conf ==="
+    "${ADB[@]}" shell "rm -f /data/data/com.lx04.homelabpanel/files/voice_token.conf /data/data/com.lx04.homelabpanel/files/voice_token.conf.bak"
+  fi
 fi
 "${ADB[@]}" shell "am start-foreground-service -n com.lx04.homelabpanel/.PanelBridgeService -a com.lx04.homelabpanel.ACTION_RELOAD_CONFIG" >/dev/null 2>&1 || true
 "${ADB[@]}" shell "am force-stop com.lx04.homelabpanel && am start -n com.lx04.homelabpanel/.MainActivity --es server_url '$NORMALIZED_URL'"

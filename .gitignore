@@ -28,6 +28,7 @@ __pycache__/
 # Local secrets & private workspaces
 .env
 .env.*
+!.env.example
 .phase1/
 AUDIT-REPORT.md
 HANDOFF_FOR_HOME_UBUNTU.md

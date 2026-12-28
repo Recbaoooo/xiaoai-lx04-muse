@@ -19,7 +19,7 @@
    - Keep `data/`, `unlock-adb/backups/`, `unlock-adb/build/`, `*.tar.gz`, `*.bin`, `*.img`, `*.keystore`, `*adbkey*`, and `.env*` gitignored.
    - Never print tokens, private keys, Wi-Fi passwords, or real WAN IPs.
 4. **Security — LAN Only & Wi-Fi ADB Opt-In**:
-   - `/admin` and `/api/*` have **no authentication by default** (optional `LX04_API_TOKEN` protects `/ws/voice`). Never expose port `8088` directly to the public internet.
+   - `/admin` and `/api/*` have **no authentication by default** (optional `LX04_API_TOKEN` protects `/ws/voice`, paired with `deploy-lx04.sh --voice-token <TOKEN>`). Never expose port `8088` directly to the public internet.
    - **IMPORTANT (Docker bypasses `ufw`)**: On Linux, Docker published ports (`-p 8088:8088`) bypass `ufw` `INPUT` rules. Bind explicitly to your LAN IP (`192.168.1.10:8088:8088`) or filter in `DOCKER-USER` iptables chain.
    - **Wi-Fi ADB is opt-in only** (`--wifi-adb` creates `/data/adb/lx04/wifi_adb.enable`). It exposes an **unauthenticated root shell on TCP:5555** on the LAN — only enable it on trusted networks.
    - Keep `lx04-muse-voice.service` strictly loopback-only (`127.0.0.1:18089`).
@@ -65,7 +65,7 @@ Only run if LX04 is still stock (no root ADB). Reference: `docs/01-unlock-and-ad
    ```bash
    python3 unlock-adb/03_patch_boot.py --slot <a|b> --magisk-apk unlock-adb/tools/Magisk-v27.0.apk
    ```
-   - Stop immediately if any of the 5 safety checks fails.
+   - Stop immediately if `03_patch_boot.py` fails any safety check or does not print `ALL SAFETY CHECKS PASSED`.
 4. **Unlock `seccfg` & flash**:
    ```bash
    ./unlock-adb/.venv-mtk/bin/python unlock-adb/04_flash_unlock.py --slot <a|b>
@@ -144,7 +144,7 @@ Skip this track if the user chose pure panel mode (`voice.provider = "none"`). R
      ```
 2. **Deploy in one command** (works over USB ADB or Wi-Fi ADB):
    ```bash
-   ./scripts/deploy-lx04.sh --server http://<SERVER_LAN_IP>:8088 [--adb <SERIAL_OR_IP>] [--apk <PATH>] [--wifi-adb]
+   ./scripts/deploy-lx04.sh --server http://<SERVER_LAN_IP>:8088 [--adb <SERIAL_OR_IP>] [--apk <PATH>] [--wifi-adb] [--voice-token <TOKEN>]
    ```
 3. **Verify on real hardware**:
    ```bash

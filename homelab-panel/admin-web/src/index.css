@@ -1546,6 +1546,62 @@ body {
   }
 }
 
+.auth-warning-wrap {
+  max-width: var(--max-w);
+  margin: calc(var(--topbar-h) + 12px) auto -12px;
+  padding: 0 20px;
+}
+
+.auth-warning-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--warn-soft);
+  border: 1px solid rgba(217, 119, 6, 0.28);
+  color: var(--warn);
+  font-size: 13px;
+  line-height: 1.45;
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+.auth-warning-icon {
+  flex-shrink: 0;
+}
+
+.auth-warning-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.auth-warning-close {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.78;
+}
+
+.auth-warning-close:hover {
+  opacity: 1;
+  background: rgba(217, 119, 6, 0.16);
+}
+
+@media (max-width: 640px) {
+  .auth-warning-wrap {
+    padding: 0 10px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

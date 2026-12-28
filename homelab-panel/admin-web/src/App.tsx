@@ -8,6 +8,8 @@ import {
   Monitor,
   RotateCcw,
   Save,
+  ShieldAlert,
+  X,
 } from 'lucide-react';
 import {
   askMuse,
@@ -70,6 +72,7 @@ export default function App() {
   const [draftConfig, setDraftConfig] = useState<PanelConfig | null>(null);
   const [saving, setSaving] = useState(false);
   const [diagOpen, setDiagOpen] = useState(false);
+  const [authBannerDismissed, setAuthBannerDismissed] = useState(false);
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
 
   const pollBusyRef = useRef(false);
@@ -385,6 +388,23 @@ export default function App() {
         onToggleTheme={() => setUiTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         onOpenDiagnostics={() => setDiagOpen(true)}
       />
+
+      {dashboard?.auth_warning && !authBannerDismissed && (
+        <div className="auth-warning-wrap" role="alert">
+          <div className="auth-warning-banner">
+            <ShieldAlert size={16} className="auth-warning-icon" />
+            <span className="auth-warning-text">{dashboard.auth_warning}</span>
+            <button
+              type="button"
+              className="auth-warning-close"
+              onClick={() => setAuthBannerDismissed(true)}
+              aria-label="关闭安全提示"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div className="toast-wrap" role="status" aria-live="polite">

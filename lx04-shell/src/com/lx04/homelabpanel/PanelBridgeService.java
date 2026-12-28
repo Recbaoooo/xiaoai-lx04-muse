@@ -56,6 +56,7 @@ public class PanelBridgeService extends Service {
     // Instance state inside :bridge process (defaults to false so overlay shows if started standalone)
     private boolean activityVisible = false;
     private String activeServerUrl = "";
+    private String activeVoiceToken = "";
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Runnable checkMainAliveTask = new Runnable() {
@@ -126,8 +127,10 @@ public class PanelBridgeService extends Service {
 
     private void restartVoiceBridgeIfNeeded(boolean force) {
         String url = ServerConfig.getServerUrl(this);
-        if (!force && url.equals(activeServerUrl)) return;
+        String token = ServerConfig.getVoiceToken(this);
+        if (!force && url.equals(activeServerUrl) && token.equals(activeVoiceToken)) return;
         activeServerUrl = url;
+        activeVoiceToken = token;
         if (voiceBridge != null) {
             voiceBridge.stop();
             voiceBridge = null;
@@ -139,12 +142,13 @@ public class PanelBridgeService extends Service {
         String host = ServerConfig.getHost(url);
         int port = ServerConfig.getPort(url);
         if (host.isEmpty()) return;
-        Log.i(TAG, "Connecting VoiceBridgeClient to " + host + ":" + port + "/ws/voice");
+        Log.i(TAG, "Connecting VoiceBridgeClient to " + host + ":" + port + "/ws/voice token_auth=" + (!token.isEmpty()));
         voiceBridge = new VoiceBridgeClient(
             this,
             host,
             port,
             "/ws/voice",
+            token,
             new Runnable() {
                 @Override
                 public void run() {

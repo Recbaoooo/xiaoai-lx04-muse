@@ -202,6 +202,8 @@ class DualKwsEngine:
         self._stopping = False
         self._stop_ev = threading.Event()
         self._ready = False
+        self._reason = "initializing"
+        self._permanent_failure = False
         self._last_wake_ts = 0.0
         self._zh = None
         self._en = None
@@ -227,6 +229,10 @@ class DualKwsEngine:
     @property
     def ready(self) -> bool:
         return self._ready
+
+    @property
+    def reason(self) -> str:
+        return self._reason
 
     @property
     def sensitivity(self) -> str:
@@ -298,6 +304,8 @@ class DualKwsEngine:
         try:
             if not ZH_MODEL_DIR.exists() or not EN_MODEL_DIR.exists():
                 self._ready = False
+                self._reason = "models_missing"
+                self._permanent_failure = True
                 log.warning(
                     "KWS models not found under %s. Run scripts/download-models.sh to enable local wake words.",
                     MODELS_DIR,
@@ -339,6 +347,8 @@ class DualKwsEngine:
             self._en_stream = en.create_stream()
             self._hpf.reset()
             self._ready = True
+            self._reason = "ready"
+            self._permanent_failure = False
             log.info(
                 "DualKwsEngine ready (sensitivity=%s, zh=%.2f/%.2f, en=%.2f/%.2f, keywords=%d)",
                 sens,
@@ -349,8 +359,22 @@ class DualKwsEngine:
                 len(zh_list) + len(en_list),
             )
             return True
+        except ImportError:
+            self._ready = False
+            self._reason = "sherpa_onnx_not_installed"
+            self._permanent_failure = True
+            log.info("sherpa-onnx not installed; local KWS disabled.")
+            return False
+        except FileNotFoundError as exc:
+            self._ready = False
+            self._reason = "models_incomplete"
+            self._permanent_failure = True
+            log.warning("KWS model files incomplete: %s", exc)
+            return False
         except Exception as exc:
             self._ready = False
+            self._reason = f"init_error: {type(exc).__name__}"
+            self._permanent_failure = False
             log.exception("Failed to initialize DualKwsEngine: %s", exc)
             return False
 
@@ -369,7 +393,11 @@ class DualKwsEngine:
     def _run(self) -> None:
         while not self._stopping:
             if not self._ready:
+                if self._permanent_failure:
+                    break
                 if not self._load_models():
+                    if self._permanent_failure:
+                        break
                     self._stop_ev.wait(10.0)
                     continue
             with self._lock:

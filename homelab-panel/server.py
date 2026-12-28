@@ -4,6 +4,7 @@ import asyncio
 import base64
 import datetime as dt
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -148,7 +149,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "network": dict(DEFAULT_NETWORK_CFG),
     "homelab": {"services": list(DEFAULT_HOMELAB_SERVICES)},
     "voice": {
-        "provider": "muse",
+        "provider": "none",
         "muse_run_group": "",
         "thread_id": "",
         "wake_enabled": True,
@@ -897,8 +898,16 @@ def _start_muse_turn(text: str, source: str) -> dict[str, Any]:
 
 @app.on_event("startup")
 def _startup() -> None:
+    if not _OPTIONAL_API_TOKEN:
+        log.warning(
+            "SECURITY: LX04_API_TOKEN 未设置 — /admin、/api/* 与 /ws/voice 当前对局域网无鉴权，请勿将端口暴露到公网。"
+        )
+    else:
+        log.warning(
+            "SECURITY: /admin 与 /api/* 当前对局域网无鉴权（/ws/voice 已启用 LX04_API_TOKEN 保护），请仅在可信局域网访问。"
+        )
     collector.start()
-    if str((_config.get("voice") or {}).get("provider", "muse")) != "none":
+    if str((_config.get("voice") or {}).get("provider", "none")) != "none":
         kws_engine.start()
     threading.Thread(target=_ensure_thinking_chime, daemon=True, name="init-chime").start()
 
@@ -1107,6 +1116,12 @@ def dashboard(client: str | None = None) -> JSONResponse:
     if disp_mode not in ("desk", "living", "custom"):
         disp_mode = "desk"
     active_layout_id, active_layout = _resolve_active_layout(cfg)
+    voice_provider = str((cfg.get("voice") or {}).get("provider", "none"))
+    auth_warning = (
+        "当前未设置 LX04_API_TOKEN：/admin、/api/* 与 /ws/voice 对局域网无鉴权，请勿暴露到公网。"
+        if not _OPTIONAL_API_TOKEN
+        else "/admin 与 /api/* 对局域网无鉴权（/ws/voice 已启用令牌保护），请仅在可信局域网访问。"
+    )
     return JSONResponse({
         "time": now.strftime("%H:%M"),
         "date": f"{now.month}月{now.day}日",
@@ -1116,6 +1131,8 @@ def dashboard(client: str | None = None) -> JSONResponse:
         "display_mode": disp_mode,
         "active_layout_id": active_layout_id,
         "active_layout": active_layout,
+        "auth_warning": auth_warning,
+        "voice_token_enabled": bool(_OPTIONAL_API_TOKEN),
         "theme": {
             "mode": cfg["theme"]["mode"],
             "effective": eff_theme,
@@ -1149,6 +1166,7 @@ def dashboard(client: str | None = None) -> JSONResponse:
             "sensitivity": str(cfg["voice"].get("wake_sensitivity", "default")),
             "wakes": vb["wakes"],
             "kws_ready": kws_engine.ready,
+            "kws_reason": "disabled" if voice_provider == "none" else kws_engine.reason,
             "kws_keywords": kws_engine.keyword_labels,
             "last_keyword": vb.get("last_keyword", ""),
         },
@@ -1367,7 +1385,7 @@ async def ws_voice(ws: WebSocket) -> None:
     global _vb_loop, _vb_writer
     if _OPTIONAL_API_TOKEN:
         provided = ws.query_params.get("token") or ws.headers.get("x-lx04-token") or ""
-        if provided != _OPTIONAL_API_TOKEN:
+        if not hmac.compare_digest(provided, _OPTIONAL_API_TOKEN):
             await ws.close(code=1008, reason="unauthorized")
             return
     await ws.accept()
