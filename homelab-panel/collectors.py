@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import os
 import re
 import subprocess
@@ -10,6 +11,8 @@ import time
 from typing import Any
 
 import httpx
+
+log = logging.getLogger("lx04-collectors")
 
 # Default neutral city coordinates (Beijing)
 CITY_NAME = "北京"
@@ -221,6 +224,9 @@ class MetricsCollector:
     ) -> None:
         self._lock = threading.Lock()
         self._stop = threading.Event()
+        self._homelab_wake = threading.Event()
+        self._network_wake = threading.Event()
+        self._weather_wake = threading.Event()
         self._cpu_prev = _read_cpu_times()
         self._net_prev: tuple[float, int, int] | None = None
         self._city = city
@@ -290,14 +296,14 @@ class MetricsCollector:
                 self.network["router_label"] = str(merged_net.get("router_label") or "路由器")
             if voice_provider is not None:
                 self._voice_provider = voice_provider
-        threading.Thread(target=self.update_homelab, daemon=True, name="col-homelab-refresh").start()
-        threading.Thread(target=self.update_network, daemon=True, name="col-network-refresh").start()
+        self._homelab_wake.set()
+        self._network_wake.set()
 
     def start(self) -> None:
         workers = [
-            threading.Thread(target=self._loop, args=(self.update_homelab, 3), daemon=True, name="col-homelab"),
-            threading.Thread(target=self._loop, args=(self.update_network, 5), daemon=True, name="col-network"),
-            threading.Thread(target=self._loop, args=(self.update_weather, 600), daemon=True, name="col-weather"),
+            threading.Thread(target=self._loop, args=(self.update_homelab, 3, self._homelab_wake), daemon=True, name="col-homelab"),
+            threading.Thread(target=self._loop, args=(self.update_network, 5, self._network_wake), daemon=True, name="col-network"),
+            threading.Thread(target=self._loop, args=(self.update_weather, 600, self._weather_wake), daemon=True, name="col-weather"),
         ]
         for t in workers:
             t.start()
@@ -305,14 +311,18 @@ class MetricsCollector:
 
     def stop(self) -> None:
         self._stop.set()
+        self._homelab_wake.set()
+        self._network_wake.set()
+        self._weather_wake.set()
 
-    def _loop(self, fn, interval: float) -> None:
+    def _loop(self, fn, interval: float, wake_ev: threading.Event) -> None:
         while not self._stop.is_set():
+            wake_ev.clear()
             try:
                 fn()
-            except Exception:
-                pass
-            self._stop.wait(interval)
+            except Exception as exc:
+                log.warning("Collector %s failed: %s", getattr(fn, "__name__", fn), exc)
+            wake_ev.wait(interval)
 
     def update_homelab(self) -> None:
         idle, total = _read_cpu_times()
@@ -484,7 +494,7 @@ class MetricsCollector:
             self._lat = lat
             self._lon = lon
             self.weather["city"] = city
-        threading.Thread(target=self.update_weather, daemon=True, name="col-weather-refresh").start()
+        self._weather_wake.set()
 
     def update_weather(self) -> None:
         with self._lock:

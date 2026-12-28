@@ -4,7 +4,11 @@
 
 > **English Overview:** Turn a Xiaomi XiaoAI Touchscreen Speaker **LX04 (`mi_lx04`, MT8167S, Android 8.1)** into a 24/7 Homelab smart display & optional **Meta Muse** realtime voice assistant while keeping native XiaoAi, MiHome, Bluetooth Mesh, and Bluetooth speaker features intact. Includes a step-by-step **BROM backup → Magisk v27 offline patch → promptless root ADB** toolkit (`unlock-adb/`), a **zero-code Apple Liquid Glass `/admin` console** with a 12×6 drag-and-drop layout editor and custom mascot/background uploads, **Chrome 61 ES5 speaker UI**, a **generic runtime-configurable APK**, Docker support for panel-only mode, and bilingual local `sherpa-onnx` wake words.
 
-> **⚠️ 安全提示（LAN Only）**：管理后台 `/admin` 与 API **默认无密码鉴权**。**切勿将 `8088` 端口直接暴露到公网！** 请通过防火墙限制仅可信局域网访问（如 `ufw`），如需远程访问请使用 Tailscale / WireGuard 或带身份验证的反向代理。
+> **⚠️ 安全提示（LAN Only）**：
+> - 管理后台 `/admin` 与 API **默认无密码鉴权**（可选通过 `LX04_API_TOKEN` 环境变量保护 `/ws/voice`）。**切勿将 `8088` 端口直接暴露到公网！**
+> - **Docker 部署注意**：Linux 下 Docker 发布端口（`-p 8088:8088`）会**绕过 `ufw` 的 `INPUT` 规则**！请将 `docker-compose.yml` 改为绑定局域网网卡 IP（例如 `"192.168.1.10:8088:8088"`）或在 `DOCKER-USER` 链过滤。
+> - **Wi-Fi ADB 风险**：`--wifi-adb` 会在局域网 `TCP:5555` 开启**免认证 root shell**，默认改为显式 opt-in，仅限可信内网使用。
+> - **常见问题与救砖说明**：见 [docs/04-troubleshooting.md](docs/04-troubleshooting.md)。
 
 ---
 
@@ -114,15 +118,26 @@ docker compose up -d
 
 ---
 
+## 数据流向说明（Privacy / Egress）
+
+服务端仅在启用对应功能时访问以下外部服务：
+- **Open-Meteo API**：发送配置的天气城市经纬度（`lat`/`lon`），获取实时天气与空气质量；
+- **微软 `edge-tts`**：仅在后台文字提问/试听/思考过渡语时发送对应文本进行语音合成；
+- **公网连通性 Ping**：默认探测 `223.5.5.5` / `114.114.114.114`（可在后台或 `config.json` 自定义）；
+- **Meta Muse**（仅开启 `voice.provider = "muse"` 时）：通过官方 `musegadget` SDK 发送语音/文本；
+- **本地双语唤醒（`sherpa-onnx`）**：完全在你的 Homelab 本机离线运行，**待机音频不出局域网**。
+
+---
+
 ## 版本号规范（Versioning Rules）
 
 本项目以根目录 [VERSION](VERSION) 为单一版本真源，遵循 **Semantic Versioning (`vMAJOR.MINOR.PATCH`)**，变更历史见 [CHANGELOG.md](CHANGELOG.md)：
 
-- **早期迭代期（`0.y.z`，当前 `v0.1.0`）**：
+- **早期迭代期（`0.y.z`，当前 `v0.1.2`）**：
   - **`PATCH`（`0.1.x`）**：Bug 修复、安全加固、文档完善、音频 DSP 或 UI 微调（完全向后兼容 `data/config.json` 与现有 APK）。
   - **`MINOR`（`0.x.0`）**：新增小组件、后台新功能、脚本扩展、或新增 APK / API 能力（配置字段自动向后兼容迁移）。
   - **`MAJOR`（`1.0.0` 及以后）**：经多设备长期验证稳定后升为 `v1.0.0`；此后仅在破坏性协议/配置架构变更时递增主版本号。
-- **发版同步约定**：每次发版同步更新 `VERSION`、`CHANGELOG.md`、`homelab-panel/server.py`、`homelab-panel/admin-web/package.json`；当 `lx04-shell/` 有改动时同步更新 `AndroidManifest.xml`（`versionName` 与 Tag 一致，`versionCode` 严格单调递增，当前为 `6`）。
+- **发版同步约定**：每次发版同步更新 `VERSION`、`CHANGELOG.md`、`homelab-panel/server.py`、`homelab-panel/admin-web/package.json`；当 `lx04-shell/` 有改动时同步更新 `AndroidManifest.xml`（`versionName` 与 Tag 一致，`versionCode` 严格单调递增，当前为 `7`）。
 
 ---
 

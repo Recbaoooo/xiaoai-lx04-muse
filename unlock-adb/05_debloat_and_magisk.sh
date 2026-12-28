@@ -30,6 +30,29 @@ else
   python3 -m zipfile -e "$MAGISK_APK" "$TMP_DIR"
 fi
 
+# Verify ALL 13 required Magisk members exist BEFORE touching /data/adb/magisk
+REQUIRED_MEMBERS=(
+  "lib/armeabi-v7a/libbusybox.so"
+  "lib/armeabi-v7a/libmagisk32.so"
+  "lib/armeabi-v7a/libmagiskboot.so"
+  "lib/armeabi-v7a/libmagiskinit.so"
+  "lib/armeabi-v7a/libmagiskpolicy.so"
+  "assets/util_functions.sh"
+  "assets/boot_patch.sh"
+  "assets/addon.d.sh"
+  "assets/uninstaller.sh"
+  "assets/module_installer.sh"
+  "assets/bootctl"
+  "assets/stub.apk"
+  "assets/main.jar"
+)
+for rel in "${REQUIRED_MEMBERS[@]}"; do
+  if [ ! -f "$TMP_DIR/$rel" ]; then
+    echo "[错误] Magisk APK 缺少必要组件: $rel（请确认下载的是官方 Magisk-v27.0.apk）" >&2
+    exit 1
+  fi
+done
+
 echo "=== [2/5] 初始化 /data/adb/magisk 运行环境 ==="
 REMOTE_BIN="/data/adb/magisk"
 "${ADB[@]}" shell "mkdir -p $REMOTE_BIN"

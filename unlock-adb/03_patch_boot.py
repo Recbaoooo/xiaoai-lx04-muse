@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 """Step 3: Offline patch stock boot_a/boot_b with Magisk v27.0 + promptless root ADB (v4).
 
-Performs ALL 5 mandatory pre-flash safety checks before outputting the image:
-  1. Output size == 16,777,216 bytes (16 MB)
-  2. Patched kernel zImage contains `want_initramfs` == 1
-  3. Patched kernel zImage contains `skip_initramfs` == 0
-  4. Patched ramdisk cpio passes `magiskboot cpio ramdisk.cpio test` (status == 1)
-  5. All injected shell/rc overlay files use strict Unix LF endings (zero CR bytes)
+Performs real end-to-end safety checks on the SOURCE overlay scripts and the
+RE-UNPACKED final output image, then writes a build manifest JSON next to the image:
+  1. Source overlay scripts (`init.adb.rc`, `enable_adb.sh`) have zero CR bytes (strict LF).
+  2. Final output image size == 16,777,216 bytes (16 MB).
+  3. Final re-unpacked kernel contains `want_initramfs` == 1 and `skip_initramfs` == 0.
+  4. Final re-unpacked ramdisk passes `magiskboot cpio ramdisk.cpio test` (exit code 1).
+  5. Writes `<out>.json` manifest (slot, source_boot_sha256, output_sha256, avb_footer_detected).
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import gzip
 import hashlib
+import json
 import shutil
 import subprocess
 import sys
@@ -38,9 +41,8 @@ def _run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> subproc
     return res
 
 
-def _to_lf_bytes(path: Path) -> bytes:
-    raw = path.read_bytes()
-    return raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
 
 
 def _find_boot_file(backup_dir: Path, slot: str) -> Path:
@@ -57,7 +59,6 @@ def _find_magiskboot(explicit: Path | None, work_dir: Path, magisk_apk: Path) ->
     found = shutil.which("magiskboot")
     if found:
         return Path(found)
-    # Try extracting x86_64/arm64 magiskboot from Magisk APK (Linux hosts)
     if sys.platform.startswith("linux"):
         with zipfile.ZipFile(magisk_apk, "r") as zf:
             for cand in ("lib/x86_64/libmagiskboot.so", "lib/arm64-v8a/libmagiskboot.so"):
@@ -71,18 +72,19 @@ def _find_magiskboot(explicit: Path | None, work_dir: Path, magisk_apk: Path) ->
     )
 
 
-def _check_kernel_strings(img_path: Path, magiskboot: Path) -> tuple[int, int]:
+def _verify_final_boot(img_path: Path, magiskboot: Path) -> tuple[int, int, int]:
+    """Re-unpack the FINAL output image and verify kernel patch + ramdisk cpio test."""
     with tempfile.TemporaryDirectory(prefix="lx04_verify_") as td:
         tmp = Path(td)
         shutil.copy2(img_path, tmp / "check.img")
         _run([str(magiskboot), "unpack", "check.img"], cwd=tmp)
         k = (tmp / "kernel").read_bytes()
-        # Try gzip decompression if compressed
         if k.startswith(b"\x1f\x8b"):
             k = gzip.decompress(k)
         skip_cnt = k.count(b"skip_initramfs\x00")
         want_cnt = k.count(b"want_initramfs\x00")
-        return skip_cnt, want_cnt
+        cpio_res = _run([str(magiskboot), "cpio", "ramdisk.cpio", "test"], cwd=tmp, check=False)
+        return skip_cnt, want_cnt, cpio_res.returncode
 
 
 def main() -> int:
@@ -96,6 +98,11 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="Output patched boot image path")
     args = parser.parse_args()
 
+    # Remove stale previous build artifacts first so a failed run never leaves an old image behind
+    manifest_out = args.out.with_suffix(".json")
+    args.out.unlink(missing_ok=True)
+    manifest_out.unlink(missing_ok=True)
+
     boot_src = args.boot if args.boot else _find_boot_file(args.backups, args.slot)
     if not boot_src.exists():
         print(f"[错误] 找不到原厂 boot 镜像: {boot_src}", file=sys.stderr)
@@ -107,9 +114,21 @@ def main() -> int:
         print(f"[错误] 找不到 ADB 公钥: {args.adbkey_pub}\n请先运行: adb keygen ~/.android/adbkey", file=sys.stderr)
         return 1
 
+    # Check #1: Validate SOURCE overlay files have strict Unix LF endings BEFORE touching them
+    rc_bytes = (OVERLAY_DIR / "init.adb.rc").read_bytes()
+    sh_bytes = (OVERLAY_DIR / "enable_adb.sh").read_bytes()
+    for name, content in (("overlay/init.adb.rc", rc_bytes), ("overlay/enable_adb.sh", sh_bytes)):
+        if b"\r" in content:
+            print(f"[安全校验失败] 源文件 {name} 含有 CRLF (\\r) 换行符！请先转为 Unix LF。", file=sys.stderr)
+            return 1
+
     orig_bytes = boot_src.read_bytes()
     orig_sha1 = hashlib.sha1(orig_bytes).hexdigest()
-    print(f"原厂镜像: {boot_src} ({len(orig_bytes)} bytes, SHA1={orig_sha1})")
+    orig_sha256 = _sha256_bytes(orig_bytes)
+    avb_detected = b"AVB0" in orig_bytes[-65536:]
+    print(f"原厂镜像: {boot_src} ({len(orig_bytes)} bytes, SHA256={orig_sha256[:16]}..., AVB0_footer={avb_detected})")
+    if avb_detected:
+        print("[提示] 检测到原厂 boot 尾部含有 AVB0 标记；刷入前请确认已备份原厂 seccfg 与 boot。")
 
     with tempfile.TemporaryDirectory(prefix="lx04_patch_") as td:
         work = Path(td)
@@ -132,9 +151,6 @@ def main() -> int:
         _run([str(magiskboot), "compress=xz", "magisk32", "magisk32.xz"], cwd=work)
         _run([str(magiskboot), "compress=xz", "stub.apk", "stub.xz"], cwd=work)
 
-        # Prepare strict-LF overlay files & merged adb_keys (full line + bare 700-byte base64 key)
-        rc_bytes = _to_lf_bytes(OVERLAY_DIR / "init.adb.rc")
-        sh_bytes = _to_lf_bytes(OVERLAY_DIR / "enable_adb.sh")
         pub_line = args.adbkey_pub.read_text(encoding="utf-8").strip().splitlines()[0].strip()
         bare_key = pub_line.split()[0]
         merged_keys = f"{pub_line}\n{bare_key}\n".encode("utf-8")
@@ -152,7 +168,6 @@ def main() -> int:
         )
         (work / "config").write_text(magisk_cfg, encoding="utf-8")
 
-        # Ensure ramdisk.cpio exists (legacy SAR may have empty or no ramdisk)
         if not (work / "ramdisk.cpio").exists():
             (work / "ramdisk.cpio").write_bytes(b"")
 
@@ -172,46 +187,58 @@ def main() -> int:
         ]
         _run([str(magiskboot), "cpio", "ramdisk.cpio", *cpio_cmds], cwd=work)
 
-        # Verify cpio test == 1
-        test_res = _run([str(magiskboot), "cpio", "ramdisk.cpio", "test"], cwd=work, check=False)
-        if test_res.returncode != 1:
-            raise RuntimeError(f"安全校验失败：cpio test 返回 {test_res.returncode}（期望 1）")
-
-        # Verify zero CR bytes in overlay scripts
-        for fname in ("init.adb.rc", "enable_adb.sh", "adbkey.pub", "adb_keys"):
-            if b"\r" in (work / fname).read_bytes():
-                raise RuntimeError(f"安全校验失败：{fname} 含有 Windows CRLF (\\r) 换行符")
-
-        print("[5/5] 重打包镜像并执行 5 项刷前强制校验 ...")
+        print("[5/5] 重打包并重新解包最终产物执行校验 ...")
         _run([str(magiskboot), "repack", "boot.img", "new-boot.img"], cwd=work)
         new_boot = work / "new-boot.img"
         size = new_boot.stat().st_size
         if size < EXPECTED_BOOT_SIZE:
-            # Pad with zeros if repack omitted trailing zeros, matching original 16MB partition
-            if size > EXPECTED_BOOT_SIZE:
-                raise RuntimeError(f"镜像超出 16MB 分区限制: {size}")
             with new_boot.open("ab") as fh:
                 fh.write(b"\x00" * (EXPECTED_BOOT_SIZE - size))
         elif size > EXPECTED_BOOT_SIZE:
             raise RuntimeError(f"安全校验失败：镜像大于 16MB ({size} bytes)")
 
-        skip_cnt, want_cnt = _check_kernel_strings(new_boot, magiskboot)
+        # Re-unpack the FINAL new-boot.img to verify kernel patch AND cpio status
+        skip_cnt, want_cnt, cpio_rc = _verify_final_boot(new_boot, magiskboot)
         if skip_cnt != 0 or want_cnt != 1:
             raise RuntimeError(
-                f"安全校验失败：内核补丁异常 (skip_initramfs={skip_cnt}, want_initramfs={want_cnt}，期望 0 / 1)"
+                f"安全校验失败：最终镜像内核补丁异常 (skip_initramfs={skip_cnt}, want_initramfs={want_cnt}，期望 0 / 1)"
             )
+        if cpio_rc != 1:
+            raise RuntimeError(f"安全校验失败：最终镜像 ramdisk cpio test 返回 {cpio_rc}（期望 1）")
 
         args.out.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(new_boot, args.out)
 
+    out_sha256 = _sha256_bytes(args.out.read_bytes())
+    manifest = {
+        "utc_time": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "slot": args.slot,
+        "source_boot_file": boot_src.name,
+        "source_boot_sha256": orig_sha256,
+        "output_file": args.out.name,
+        "output_size": args.out.stat().st_size,
+        "output_sha256": out_sha256,
+        "avb_footer_detected": avb_detected,
+        "checks": {
+            "source_strict_lf": True,
+            "final_size_16mb": args.out.stat().st_size == EXPECTED_BOOT_SIZE,
+            "final_want_initramfs": want_cnt,
+            "final_skip_initramfs": skip_cnt,
+            "final_cpio_test": cpio_rc,
+        },
+        "checks_passed": True,
+    }
+    manifest_out.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
     print("\n=================================================================")
-    print("ALL 5 SAFETY CHECKS PASSED!")
-    print(f"  1. Size          : {args.out.stat().st_size} bytes (== 16,777,216)")
-    print("  2. want_initramfs: 1")
-    print("  3. skip_initramfs: 0")
-    print("  4. cpio test     : 1 (Magisk patched)")
-    print("  5. Line endings  : strict Unix LF (zero CR)")
+    print("ALL SAFETY CHECKS PASSED (re-unpacked final image verified)!")
+    print(f"  1. Source LF     : strict Unix LF (zero CR)")
+    print(f"  2. Final size    : {args.out.stat().st_size} bytes (== 16,777,216)")
+    print(f"  3. want_initramfs: {want_cnt}")
+    print(f"  4. skip_initramfs: {skip_cnt}")
+    print(f"  5. cpio test     : {cpio_rc} (Magisk patched)")
     print(f"输出镜像: {args.out}")
+    print(f"构建清单: {manifest_out}")
     print("=================================================================")
     return 0
 

@@ -1,9 +1,5 @@
 # Personal runtime data (config, chat history, custom avatars/videos, uploaded backgrounds)
 /data/
-homelab-panel/config.json
-homelab-panel/history.json
-homelab-panel/static/assets/mascot/
-homelab-panel/static/assets/backgrounds/
 
 # Unlock/ADB backups, firmware images, tools & private keys (NEVER commit)
 unlock-adb/backups/
@@ -27,11 +23,13 @@ lx04-shell/build/
 __pycache__/
 *.py[cod]
 *.tmp
+*.bak
 
 # Local secrets & private workspaces
 .env
 .env.*
 .phase1/
+AUDIT-REPORT.md
 HANDOFF_FOR_HOME_UBUNTU.md
 START_PROMPT_FOR_HOME_UBUNTU.txt
 .DS_Store

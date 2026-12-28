@@ -55,7 +55,8 @@ python3 run_wizard.py
 - **已内置规避的两个 `mtkclient` 大坑**：
   1. Stage2 高速重连断开（`PID_2001`）：统一使用 `--noreconnect`；
   2. `argparse` 子命令覆盖 Bug：单命令（`rl`/`w`/`printgpt`）必须将 `--noreconnect` 放在子命令**后面**，复合命令（`multi`）必须放在 `multi` **前面**。
-- 备份约 `225 MB`（耗时约 7 分钟），包含 `boot_a/b`、`seccfg`、`nvram`、`proinfo`、`para`、`preloader` 等。**请务必离线妥善保管 `unlock-adb/backups/stock_critical/`！**
+- 备份约 `225 MB`（耗时约 7 分钟），脚本会严格校验 6 个关键分区（`boot_a`/`boot_b` == 16 MB，`seccfg`/`nvram`/`proinfo`/`para` 非空）并生成带 SHA256 的 `manifest.json`。**请务必离线妥善保管 `unlock-adb/backups/stock_critical/`！**
+- 启发式槽位提示仅供参考，刷机前请务必人工确认活跃槽位（`getprop ro.boot.slot_suffix` 或对比 `boot_a`/`boot_b`）。
 
 ---
 
@@ -70,11 +71,11 @@ python3 unlock-adb/03_patch_boot.py --slot a --magisk-apk unlock-adb/tools/Magis
 2. 原厂 `UsbDeviceManager` 开机后会把 USB 模式重置回纯 `mtp` → `sys.boot_completed=1` 后再次写入 `adb_enabled=1` 与 `persist.sys.usb.config=mtp,adb`；
 3. 小米 `user` 版编译期裁掉 `ALLOW_ADBD_NO_AUTH` 且屏蔽授权弹窗 → 同时写入完整 `adbkey.pub` 与纯 Base64 公钥，修复 `/data/misc/adb` 目录 `1000:2000 0755` 权限与 SELinux 上下文并 bind mount `/adb_keys`。
 
-生成前自动执行 **5 项强制安全校验**（任一失败即中止）：
-- 镜像大小严格等于 `16,777,216` 字节；
-- 内核 `want_initramfs == 1` 且 `skip_initramfs == 0`；
-- `magiskboot cpio ramdisk.cpio test` 返回 `1`；
-- 注入脚本严格 Unix **LF** 换行（零 `\r`）。
+生成前自动执行真实端到端安全校验（并输出 `<out>.json` 构建清单供 `04_flash_unlock.py` 核对）：
+- 源文件 `overlay/init.adb.rc` 与 `overlay/enable_adb.sh` 严格 Unix **LF** 换行（零 `\r`）；
+- 最终镜像大小严格等于 `16,777,216` 字节；
+- 对**最终重打包镜像二次解包**复核：内核 `want_initramfs == 1` 且 `skip_initramfs == 0`、`magiskboot cpio ramdisk.cpio test` 返回 `1`；
+- 检测并记录原厂 `boot` 是否存在 `AVB0` 尾部标记。
 
 ---
 
@@ -83,6 +84,8 @@ python3 unlock-adb/03_patch_boot.py --slot a --magisk-apk unlock-adb/tools/Magis
 ```bash
 ./unlock-adb/.venv-mtk/bin/python unlock-adb/04_flash_unlock.py --slot a
 ```
+
+> **⚠️ 严重警告**：LX04 **没有电池**！刷写期间切勿断电或拔掉 USB 数据线。`04_flash_unlock.py` 默认会硬校验原厂 5 个关键分区备份、`manifest.json` 及 `03_patch_boot.py` 的 `.json` 构建清单（确认槽位一致且 SHA256 匹配）。
 
 - 解锁后首次开机出现约 5 秒 `Orange State` 为正常提示；
 - 若刷完黑屏未自动重启，直接拔插 USB（不按任何按键）即可正常开机；
@@ -96,15 +99,19 @@ python3 unlock-adb/03_patch_boot.py --slot a --magisk-apk unlock-adb/tools/Magis
 
 ## 步骤 5：补齐 Magisk 环境 + 无侵入精简防 OTA
 
-```bash
-./unlock-adb/05_debloat_and_magisk.sh unlock-adb/tools/Magisk-v27.0.apk
-```
+- **Linux / macOS**：
+  ```bash
+  ./unlock-adb/05_debloat_and_magisk.sh unlock-adb/tools/Magisk-v27.0.apk
+  ```
+- **Windows**：
+  ```powershell
+  .\unlock-adb\05_debloat_and_magisk.ps1 -MagiskApk .\unlock-adb\tools\Magisk-v27.0.apk
+  ```
 
-- 自动补齐 `/data/adb/magisk/`（解决离线修补未运行 Magisk App 导致的环境不完整问题）；
+- 校验 `uid=0(root)` 与全部 13 个 Magisk APK 组件，自动补齐 `/data/adb/magisk/`（解决离线修补未运行 Magisk App 导致的环境不完整问题）；
 - 安装 `lx04_debloat` `.replace` 模块屏蔽常驻的 `MicoVoip` 与 `MicoRomUpdate`（彻底防 OTA 变砖）；
-- 停用 10 个冗余预装包，**严格保留**小爱语音、`micolauncher`、米家、蓝牙 Mesh 网关与 MQTT。
+- 停用 10 个冗余预装包，并核对**严格保留**的 5 个核心服务：`micolauncher`、`smarthome`、`mqtt`、`bluetooth` 与 `MiVpmService`。
 
 如需恢复精简包：
-```bash
-./unlock-adb/restore_debloat.sh [--remove-module]
-```
+- Linux: `./unlock-adb/restore_debloat.sh [--remove-module]`
+- Windows: `.\unlock-adb\restore_debloat.ps1 [-RemoveModule]`

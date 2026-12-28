@@ -1,0 +1,2 @@
+# Optional dependencies for local bilingual KWS wake words (installed with --with-models)
+sherpa-onnx>=1.10.0

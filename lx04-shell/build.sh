@@ -6,6 +6,7 @@ BUILD="$DIR/build"
 ANDROID_JAR="${ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}"
 KEYSTORE="$DIR/debug.keystore"
 DEFAULT_SERVER=""
+RELEASE_MODE=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -17,13 +18,17 @@ while [[ $# -gt 0 ]]; do
       KEYSTORE="$2"
       shift 2
       ;;
+    --release)
+      RELEASE_MODE=1
+      shift
+      ;;
     --android-jar)
       ANDROID_JAR="$2"
       shift 2
       ;;
     *)
       echo "Unknown argument: $1" >&2
-      echo "Usage: $0 [--server http://IP:8088] [--keystore path/to.keystore] [--android-jar path/to/android.jar]" >&2
+      echo "Usage: $0 [--server http://IP:8088] [--keystore path/to.keystore] [--release] [--android-jar path/to/android.jar]" >&2
       exit 1
       ;;
   esac
@@ -84,21 +89,30 @@ aapt package -f \
 
 zipalign -f 4 "$BUILD/unsigned.apk" "$BUILD/aligned.apk"
 
-if [ ! -f "$KEYSTORE" ]; then
+KS_PASS="${KEYSTORE_PASS:-android}"
+KEY_PASS_VAL="${KEY_PASS:-$KS_PASS}"
+KEY_ALIAS="${KEY_ALIAS:-lx04debug}"
+
+if [ "$RELEASE_MODE" -eq 1 ]; then
+  if [ ! -f "$KEYSTORE" ] || [ -z "${KEYSTORE_PASS:-}" ]; then
+    echo "[错误] --release 模式必须提供已存在的 --keystore 与 KEYSTORE_PASS 环境变量（禁止自动生成临时 debug 密钥）" >&2
+    exit 1
+  fi
+elif [ ! -f "$KEYSTORE" ]; then
   keytool -genkeypair -v \
     -keystore "$KEYSTORE" \
-    -alias lx04debug \
+    -alias "$KEY_ALIAS" \
     -keyalg RSA -keysize 2048 -validity 10000 \
-    -storepass android -keypass android \
+    -storepass "$KS_PASS" -keypass "$KEY_PASS_VAL" \
     -dname "CN=LX04 Muse Panel,O=OpenSource,C=CN"
 fi
 
 echo "[5/5] Signing APK..."
 apksigner sign \
   --ks "$KEYSTORE" \
-  --ks-pass pass:android \
-  --key-pass pass:android \
-  --ks-key-alias lx04debug \
+  --ks-pass "pass:$KS_PASS" \
+  --key-pass "pass:$KEY_PASS_VAL" \
+  --ks-key-alias "$KEY_ALIAS" \
   --v1-signing-enabled true \
   --v2-signing-enabled true \
   --out "$BUILD/lx04-panel.apk" \

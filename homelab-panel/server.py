@@ -5,8 +5,11 @@ import base64
 import datetime as dt
 import hashlib
 import json
+import logging
 import os
 import re
+import shlex
+import shutil
 import struct
 import subprocess
 import threading
@@ -14,6 +17,11 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any
+
+log = logging.getLogger("lx04-panel")
+MAX_VOICE_FRAME_PAYLOAD = 256 * 1024
+_chime_lock = threading.Lock()
+_OPTIONAL_API_TOKEN = os.environ.get("LX04_API_TOKEN", "").strip()
 
 import edge_tts
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -441,38 +449,62 @@ def _load_config() -> dict[str, Any]:
     if CONFIG_FILE.exists():
         try:
             data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                merged = _deep_merge(DEFAULT_CONFIG, data)
-                merged["layouts"] = _sanitize_layouts(merged.get("layouts"))
-                active_id, _ = _resolve_active_layout(merged)
-                merged.setdefault("display", {})["active_layout_id"] = active_id
-                merged["network"] = _sanitize_network_cfg(merged.get("network"))
-                merged["homelab"] = {"services": _sanitize_homelab_services((merged.get("homelab") or {}).get("services"))}
-                v = merged.setdefault("voice", {})
-                if not str(v.get("thread_id") or "").strip():
-                    v["thread_id"] = str(uuid.uuid4())
-                if v.get("provider") not in ("muse", "none"):
-                    v["provider"] = "muse"
-                v["kws_zh_extra"] = _sanitize_extra_kws(v.get("kws_zh_extra"))
-                v["kws_en_extra"] = _sanitize_extra_kws(v.get("kws_en_extra"))
-                m = merged.setdefault("mascot", {})
-                m["name"] = str(m.get("name") or "Muse").strip()[:16] or "Muse"
-                if m.get("preset") not in MASCOT_PRESETS:
-                    m["preset"] = "custom" if (MASCOT_DIR / "idle.jpg").exists() else "orb"
-                return merged
-        except Exception:
-            pass
+            if not isinstance(data, dict):
+                raise ValueError("config root must be a JSON object")
+            merged = _deep_merge(DEFAULT_CONFIG, data)
+            merged["layouts"] = _sanitize_layouts(merged.get("layouts"))
+            active_id, _ = _resolve_active_layout(merged)
+            merged.setdefault("display", {})["active_layout_id"] = active_id
+            merged["network"] = _sanitize_network_cfg(merged.get("network"))
+            merged["homelab"] = {"services": _sanitize_homelab_services((merged.get("homelab") or {}).get("services"))}
+            v = merged.setdefault("voice", {})
+            raw_tid = str(v.get("thread_id") or "").strip()
+            try:
+                v["thread_id"] = str(uuid.UUID(raw_tid)) if raw_tid else str(uuid.uuid4())
+            except Exception:
+                log.warning("Invalid voice.thread_id in config.json; generating fresh UUID")
+                v["thread_id"] = str(uuid.uuid4())
+            if v.get("provider") not in ("muse", "none"):
+                v["provider"] = "muse"
+            v["kws_zh_extra"] = _sanitize_extra_kws(v.get("kws_zh_extra"))
+            v["kws_en_extra"] = _sanitize_extra_kws(v.get("kws_en_extra"))
+            m = merged.setdefault("mascot", {})
+            m["name"] = str(m.get("name") or "Muse").strip()[:16] or "Muse"
+            m["reminder"] = str(m.get("reminder") or "")[:120]
+            if m.get("preset") not in MASCOT_PRESETS:
+                m["preset"] = "custom" if (MASCOT_DIR / "idle.jpg").exists() else "orb"
+            return merged
+        except Exception as exc:
+            broken_path = CONFIG_FILE.with_name(f"config.broken-{int(time.time())}.json")
+            try:
+                CONFIG_FILE.rename(broken_path)
+                log.error("Failed to parse config.json (%s); preserved broken copy at %s and using defaults without overwriting", exc, broken_path)
+            except Exception as ren_exc:
+                log.error("Failed to parse config.json (%s) and failed to rename (%s); using defaults without overwriting", exc, ren_exc)
+            fresh = _deep_merge(DEFAULT_CONFIG, {})
+            fresh["layouts"] = _sanitize_layouts(DEFAULT_CUSTOM_LAYOUTS)
+            fresh["voice"]["thread_id"] = str(uuid.uuid4())
+            fresh["mascot"]["preset"] = "custom" if (MASCOT_DIR / "idle.jpg").exists() else "orb"
+            return fresh
     fresh = _deep_merge(DEFAULT_CONFIG, {})
     fresh["layouts"] = _sanitize_layouts(DEFAULT_CUSTOM_LAYOUTS)
     fresh["voice"]["thread_id"] = str(uuid.uuid4())
     fresh["mascot"]["preset"] = "custom" if (MASCOT_DIR / "idle.jpg").exists() else "orb"
-    CONFIG_FILE.write_text(json.dumps(fresh, ensure_ascii=False, indent=2), encoding="utf-8")
+    _save_config(fresh)
     return fresh
 
 
 def _save_config(cfg: dict[str, Any]) -> None:
+    if CONFIG_FILE.exists():
+        try:
+            shutil.copy2(CONFIG_FILE, CONFIG_FILE.with_suffix(".json.bak"))
+        except Exception as exc:
+            log.warning("Failed to backup config.json: %s", exc)
     tmp = CONFIG_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(cfg, ensure_ascii=False, indent=2))
+        fh.flush()
+        os.fsync(fh.fileno())
     tmp.replace(CONFIG_FILE)
 
 
@@ -502,7 +534,7 @@ _config = _load_config()
 _hist_lock = threading.Lock()
 _history = _load_history()
 
-app = FastAPI(title="XiaoAI LX04 Muse Panel", version="0.1.1")
+app = FastAPI(title="XiaoAI LX04 Muse Panel", version="0.1.2")
 collector = MetricsCollector(
     city=str(_config["weather"]["city"]),
     lat=float(_config["weather"]["lat"]),
@@ -655,30 +687,38 @@ def _prune_tts_cache() -> None:
 
 
 def _synthesize_mp3(text: str, voice: str, rate: str, out_path: Path) -> bool:
+    tmp = out_path.with_suffix(".tmp")
     try:
         async def _run() -> None:
             comm = edge_tts.Communicate(text=text, voice=voice, rate=rate, volume="+35%")
-            await comm.save(str(out_path))
+            await asyncio.wait_for(comm.save(str(tmp)), timeout=20.0)
         asyncio.run(_run())
-        return out_path.exists() and out_path.stat().st_size > 200
-    except Exception:
+        if tmp.exists() and tmp.stat().st_size > 200:
+            tmp.replace(out_path)
+            return True
+        tmp.unlink(missing_ok=True)
+        return False
+    except Exception as exc:
+        log.warning("TTS synthesis failed: %s", exc)
+        tmp.unlink(missing_ok=True)
         return False
 
 
 def _ensure_thinking_chime() -> str:
-    with _cfg_lock:
-        phrase = str(_config["voice"].get("thinking_phrase") or "嗯，让我想一下").strip()
-        voice = str(_config["voice"].get("tts_voice") or "zh-CN-XiaoxiaoNeural")
-        rate = str(_config["voice"].get("tts_rate") or "+6%")
-    key = hashlib.sha1(f"{voice}|{rate}|{phrase}".encode("utf-8")).hexdigest()[:10]
-    fname = f"chime_{key}.mp3"
-    out_path = TTS_CACHE_DIR / fname
-    if not out_path.exists() or out_path.stat().st_size < 200:
-        if not _synthesize_mp3(phrase, voice, rate, out_path):
-            return ""
-    with _state_lock:
-        _state["thinking_chime_file"] = fname
-    return fname
+    with _chime_lock:
+        with _cfg_lock:
+            phrase = str(_config["voice"].get("thinking_phrase") or "嗯，让我想一下").strip()
+            voice = str(_config["voice"].get("tts_voice") or "zh-CN-XiaoxiaoNeural")
+            rate = str(_config["voice"].get("tts_rate") or "+6%")
+        key = hashlib.sha1(f"{voice}|{rate}|{phrase}".encode("utf-8")).hexdigest()[:10]
+        fname = f"chime_{key}.mp3"
+        out_path = TTS_CACHE_DIR / fname
+        if not out_path.exists() or out_path.stat().st_size < 200:
+            if not _synthesize_mp3(phrase, voice, rate, out_path):
+                return ""
+        with _state_lock:
+            _state["thinking_chime_file"] = fname
+        return fname
 
 
 def _match_and_strip_trigger(raw_text: str, triggers: list[str]) -> tuple[bool, str]:
@@ -753,20 +793,24 @@ def _ask_muse_worker(text: str, source: str, session_id: str) -> None:
         _record_history(source, text, msg, 0.0, False)
         return
     try:
+        safe_sid = str(uuid.UUID(str(session_id)))
+    except Exception:
+        safe_sid = str(uuid.uuid4())
+    try:
         muse_group = str(vcfg.get("muse_run_group") or os.environ.get("MUSE_RUN_GROUP") or "").strip()
         if muse_group and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", muse_group):
             cmd = [
                 "sg",
                 muse_group,
                 "-c",
-                f"/usr/local/bin/musegadget send-user-msg --session-id {session_id} --wait 60 -",
+                f"/usr/local/bin/musegadget send-user-msg --session-id {shlex.quote(safe_sid)} --wait 60 -",
             ]
         else:
             cmd = [
                 "/usr/local/bin/musegadget",
                 "send-user-msg",
                 "--session-id",
-                session_id,
+                safe_sid,
                 "--wait",
                 "60",
                 "-",
@@ -930,7 +974,8 @@ def get_audio(filename: str) -> FileResponse:
 @app.get("/api/config")
 def get_config() -> JSONResponse:
     with _cfg_lock:
-        return JSONResponse(_config)
+        snapshot = _deep_merge(_config, {})
+    return JSONResponse(snapshot)
 
 
 @app.post("/api/config")
@@ -965,6 +1010,7 @@ async def update_config(request: Request) -> JSONResponse:
         t_cfg["night_brightness"] = round(_safe_float(t_cfg.get("night_brightness"), 0.05, 1.0, 0.14), 2)
         m_cfg = merged.setdefault("mascot", {})
         m_cfg["name"] = str(m_cfg.get("name") or "Muse").strip()[:16] or "Muse"
+        m_cfg["reminder"] = str(m_cfg.get("reminder") or "")[:120]
         if m_cfg.get("preset") not in MASCOT_PRESETS:
             m_cfg["preset"] = "orb"
         if m_cfg.get("preset") == "custom" and not (MASCOT_DIR / "idle.jpg").exists():
@@ -981,6 +1027,13 @@ async def update_config(request: Request) -> JSONResponse:
         v_cfg["playback_gain"] = round(_safe_float(v_cfg.get("playback_gain"), 0.5, 5.0, float(old_v.get("playback_gain", 2.6))), 1)
         v_cfg["voice_idle_timeout"] = _clamp_int(v_cfg.get("voice_idle_timeout"), 8, 60, int(old_v.get("voice_idle_timeout", 18)))
         v_cfg["auto_return_sec"] = _clamp_int(v_cfg.get("auto_return_sec"), 5, 120, int(old_v.get("auto_return_sec", 18)))
+        v_cfg["max_tts_chars"] = _clamp_int(v_cfg.get("max_tts_chars"), 20, 1000, int(old_v.get("max_tts_chars", 240)))
+        tts_v = str(v_cfg.get("tts_voice") or "").strip()
+        if not re.fullmatch(r"[a-z]{2}-[A-Z]{2}-[A-Za-z0-9-]+Neural", tts_v):
+            v_cfg["tts_voice"] = str(old_v.get("tts_voice") or "zh-CN-XiaoxiaoNeural")
+        tts_r = str(v_cfg.get("tts_rate") or "").strip()
+        if not re.fullmatch(r"[+-]?\d{1,2}%", tts_r):
+            v_cfg["tts_rate"] = str(old_v.get("tts_rate") or "+6%")
         # Sanitize custom layouts and ensure active_layout_id exists
         merged["layouts"] = _sanitize_layouts(merged.get("layouts"))
         active_id, _ = _resolve_active_layout(merged)
@@ -1183,7 +1236,7 @@ def update_state(req: StateReq) -> JSONResponse:
         st = _state["muse_state"]
     if req.reminder is not None:
         with _cfg_lock:
-            _config["mascot"]["reminder"] = req.reminder
+            _config["mascot"]["reminder"] = str(req.reminder)[:120]
             _save_config(_config)
     return JSONResponse({"ok": True, "state": st})
 
@@ -1312,6 +1365,11 @@ def voice_trigger() -> JSONResponse:
 @app.websocket("/ws/voice")
 async def ws_voice(ws: WebSocket) -> None:
     global _vb_loop, _vb_writer
+    if _OPTIONAL_API_TOKEN:
+        provided = ws.query_params.get("token") or ws.headers.get("x-lx04-token") or ""
+        if provided != _OPTIONAL_API_TOKEN:
+            await ws.close(code=1008, reason="unauthorized")
+            return
     await ws.accept()
     reader = None
     writer = None
@@ -1348,6 +1406,8 @@ async def ws_voice(ws: WebSocket) -> None:
         while True:
             header = await reader.readexactly(5)
             mtype, length = struct.unpack(">BI", header)
+            if length > MAX_VOICE_FRAME_PAYLOAD:
+                raise ValueError(f"voice frame too large: {length}")
             payload = await reader.readexactly(length) if length > 0 else b""
             if mtype == MSG_JSON:
                 try:
@@ -1459,7 +1519,7 @@ async def upload_background(request: Request) -> JSONResponse:
     fmt = m.group(1).lower()
     raw_b64 = m.group(2).strip()
     try:
-        raw = base64.b64decode(raw_b64, validate=True)
+        raw = await asyncio.to_thread(base64.b64decode, raw_b64, True)
     except Exception:
         return JSONResponse({"ok": False, "error": "invalid base64"}, status_code=400)
     if len(raw) == 0 or len(raw) > 2_500_000:
@@ -1480,7 +1540,7 @@ async def upload_background(request: Request) -> JSONResponse:
     digest = hashlib.sha1(raw).hexdigest()[:12]
     fname = f"bg_{digest}.{ext}"
     out_path = BACKGROUNDS_DIR / fname
-    out_path.write_bytes(raw)
+    await asyncio.to_thread(out_path.write_bytes, raw)
     return JSONResponse({
         "ok": True,
         "name": fname,
@@ -1589,7 +1649,7 @@ async def upload_mascot_asset(request: Request) -> JSONResponse:
             return JSONResponse({"ok": False, "error": "unsupported image format"}, status_code=400)
         fmt = m.group(1).lower()
         try:
-            raw = base64.b64decode(m.group(2).strip(), validate=True)
+            raw = await asyncio.to_thread(base64.b64decode, m.group(2).strip(), True)
         except Exception:
             return JSONResponse({"ok": False, "error": "invalid base64"}, status_code=400)
         if len(raw) == 0 or len(raw) > 4_000_000:
@@ -1605,8 +1665,8 @@ async def upload_mascot_asset(request: Request) -> JSONResponse:
                 return JSONResponse({"ok": False, "error": "invalid webp"}, status_code=400)
         out_path = MASCOT_DIR / "idle.jpg"
         tmp = out_path.with_suffix(".tmp")
-        tmp.write_bytes(raw)
-        tmp.replace(out_path)
+        await asyncio.to_thread(tmp.write_bytes, raw)
+        await asyncio.to_thread(tmp.replace, out_path)
         with _cfg_lock:
             _config.setdefault("mascot", {})["preset"] = "custom"
             _save_config(_config)
@@ -1615,7 +1675,7 @@ async def upload_mascot_asset(request: Request) -> JSONResponse:
         if not m:
             return JSONResponse({"ok": False, "error": "only mp4 video supported"}, status_code=400)
         try:
-            raw = base64.b64decode(m.group(1).strip(), validate=True)
+            raw = await asyncio.to_thread(base64.b64decode, m.group(1).strip(), True)
         except Exception:
             return JSONResponse({"ok": False, "error": "invalid base64"}, status_code=400)
         if len(raw) < 16 or len(raw) > 8_000_000:
@@ -1624,8 +1684,8 @@ async def upload_mascot_asset(request: Request) -> JSONResponse:
             return JSONResponse({"ok": False, "error": "invalid mp4 header"}, status_code=400)
         out_path = MASCOT_DIR / f"{slot}.mp4"
         tmp = out_path.with_suffix(".tmp")
-        tmp.write_bytes(raw)
-        tmp.replace(out_path)
+        await asyncio.to_thread(tmp.write_bytes, raw)
+        await asyncio.to_thread(tmp.replace, out_path)
 
     _media_version = int(time.time() * 1000)
     with _cfg_lock:

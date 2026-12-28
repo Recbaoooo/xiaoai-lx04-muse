@@ -2,8 +2,12 @@
 
 ## 1. Wi-Fi ADB 与静态 IP
 
-- `device-scripts/99z_lx04_services.sh` 内置**智能 Wi-Fi ADB**：检测到未连接 PC USB 且 `wlan0` 有 IP 时自动开启 TCP `5555`。
-- 强烈建议在路由器中给 LX04 绑定**静态 DHCP IP**，方便后续无线调试与推送更新：
+- **显式开启（Opt-in）**：Wi-Fi ADB 会在局域网 `TCP:5555` 暴露**免认证 root shell**，因此默认关闭。只有运行 `./scripts/deploy-lx04.sh --wifi-adb`（创建 `/data/adb/lx04/wifi_adb.enable`）且设备未插 PC USB（`USB_STATE=DISCONNECTED`）时才会在开机后开启。
+- 如需手动关闭：
+  ```bash
+  adb shell "rm -f /data/adb/lx04/wifi_adb.enable; setprop service.adb.tcp.port ''; stop adbd; start adbd"
+  ```
+- 开启时强烈建议在路由器中给 LX04 绑定**静态 DHCP IP**：
   ```bash
   adb connect <LX04_IP>:5555
   adb -s <LX04_IP>:5555 shell id

@@ -67,6 +67,8 @@ LX04 (:bridge) ── ws://<SERVER_IP>:8088/ws/voice ──► lx04-panel.servic
 
 ---
 
+> **提示**：一台服务端默认对应一台 LX04 音箱（`lx04-muse-voice.service` 为单设备连接设计）。可选在服务端设置 `LX04_API_TOKEN` 环境变量以保护 `/ws/voice` 握手。
+
 ## 与原生小爱同学共存
 
 本方案**不劫持** `MiVpmService`：

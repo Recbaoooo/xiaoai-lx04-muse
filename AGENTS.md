@@ -7,8 +7,9 @@
 ## 1. Safety Guardrails (Hard Rules — Always Follow)
 
 1. **NEVER flash without a verified stock backup**:
-   - Before running `unlock-adb/04_flash_unlock.py`, verify `unlock-adb/backups/stock_critical/` contains `boot_a.bin` (or `boot_b.bin`), `seccfg.bin`, `nvram.bin`, `proinfo.bin`, and `para.bin`.
-   - Before flashing, verify `unlock-adb/03_patch_boot.py` printed **`ALL 5 SAFETY CHECKS PASSED!`** (size `16,777,216`, `want_initramfs == 1`, `skip_initramfs == 0`, `cpio test == 1`, strict LF).
+   - Before running `unlock-adb/04_flash_unlock.py`, verify `unlock-adb/backups/stock_critical/manifest.json` exists and passes verification for ALL 5+ critical partitions (`boot_<slot>` == `16,777,216` bytes, `seccfg`, `nvram`, `proinfo`, `para` all non-empty).
+   - Before flashing, verify `unlock-adb/03_patch_boot.py` printed **`ALL SAFETY CHECKS PASSED`** and generated `build/boot_magisk_adb_v4.json` matching the target `--slot` and image SHA256. (`04_flash_unlock.py` now hard-enforces both manifests unless `--force` is passed.)
+   - Warn the user: **LX04 has no battery — never unplug power or USB during flashing.**
 2. **Clearly hand off physical steps to the human user** — never pretend you performed them:
    - Unplugging power adapter, holding **Volume +** while plugging USB to enter BROM (`0E8D:0003`);
    - Unplugging USB for 3 seconds to clear stale `PID_2001` handles;
@@ -17,8 +18,10 @@
 3. **Never commit or leak private data**:
    - Keep `data/`, `unlock-adb/backups/`, `unlock-adb/build/`, `*.tar.gz`, `*.bin`, `*.img`, `*.keystore`, `*adbkey*`, and `.env*` gitignored.
    - Never print tokens, private keys, Wi-Fi passwords, or real WAN IPs.
-4. **Security — LAN Only**:
-   - `/admin` and `/api/*` have **no authentication by default**. Never expose port `8088` directly to the public internet. Recommend firewalling `8088/tcp` strictly to the user's LAN subnet (or using Tailscale / WireGuard / an authenticated reverse proxy).
+4. **Security — LAN Only & Wi-Fi ADB Opt-In**:
+   - `/admin` and `/api/*` have **no authentication by default** (optional `LX04_API_TOKEN` protects `/ws/voice`). Never expose port `8088` directly to the public internet.
+   - **IMPORTANT (Docker bypasses `ufw`)**: On Linux, Docker published ports (`-p 8088:8088`) bypass `ufw` `INPUT` rules. Bind explicitly to your LAN IP (`192.168.1.10:8088:8088`) or filter in `DOCKER-USER` iptables chain.
+   - **Wi-Fi ADB is opt-in only** (`--wifi-adb` creates `/data/adb/lx04/wifi_adb.enable`). It exposes an **unauthenticated root shell on TCP:5555** on the LAN — only enable it on trusted networks.
    - Keep `lx04-muse-voice.service` strictly loopback-only (`127.0.0.1:18089`).
 
 ---
@@ -71,10 +74,10 @@ Only run if LX04 is still stock (no root ADB). Reference: `docs/01-unlock-and-ad
    - Verify root ADB: `adb shell id` must contain `uid=0(root)`.
    - Emergency rollback: `./unlock-adb/.venv-mtk/bin/python unlock-adb/restore_stock.py --slot <a|b>`.
 5. **Initialize Magisk runtime & reversible debloat (blocks OTA)**:
-   ```bash
-   ./unlock-adb/05_debloat_and_magisk.sh unlock-adb/tools/Magisk-v27.0.apk
-   ```
-   - Confirm `com.xiaomi.micovoip` & `com.xiaomi.mico.romupdate` are gone while `com.xiaomi.micolauncher`, `com.xiaomi.smarthome`, `com.xiaomi.mico.mqtt.service.application`, `com.android.bluetooth`, and `MiVpmService` remain running.
+   - Linux: `./unlock-adb/05_debloat_and_magisk.sh unlock-adb/tools/Magisk-v27.0.apk`
+   - Windows: `.\unlock-adb\05_debloat_and_magisk.ps1 -MagiskApk .\unlock-adb\tools\Magisk-v27.0.apk`
+   - Both scripts verify `uid=0(root)`, validate all 13 Magisk APK components, confirm `com.xiaomi.micovoip` & `com.xiaomi.mico.romupdate` are gone, and verify `com.xiaomi.micolauncher`, `com.xiaomi.smarthome`, `com.xiaomi.mico.mqtt.service.application`, `com.android.bluetooth`, and `MiVpmService` remain running.
+   - Rollback: `./unlock-adb/restore_debloat.sh [--remove-module]` (Windows: `.\unlock-adb\restore_debloat.ps1 [-RemoveModule]`).
 
 ---
 
@@ -91,6 +94,7 @@ Only run if LX04 is still stock (no root ADB). Reference: `docs/01-unlock-and-ad
   ```bash
   docker compose up -d
   ```
+  *(Bind `ports:` to your LAN IP like `"192.168.1.10:8088:8088"` — Docker bypasses `ufw`!)*
 - **Verify server health**:
   ```bash
   curl -s http://127.0.0.1:8088/api/dashboard | python3 -m json.tool | head -n 40
@@ -120,7 +124,7 @@ Skip this track if the user chose pure panel mode (`voice.provider = "none"`). R
    ```bash
    sudo systemctl daemon-reload && sudo systemctl enable --now lx04-muse-voice.service
    ```
-4. Set `voice.provider = "muse"` and (if using a dedicated group) `voice.muse_run_group = "<GROUP>"` in `data/config.json`, then restart `lx04-panel.service`.
+4. Set `voice.provider = "muse"` and (if using a dedicated group) `voice.muse_run_group = "<GROUP>"` in `data/config.json`, then run `systemctl --user restart lx04-panel.service`.
 5. **Tuning tips**:
    - Far-field wake uses adaptive noise-floor AGC (`kws_engine.py` + `muse_voice_bridge.py`). Raise `mic_gain` (`6.0`–`12.0`) and set `wake_sensitivity: "high"` if far-field wakes miss.
    - If Muse replies sound quieter than native XiaoAi, adjust `voice.playback_gain` (`1.0`–`5.0`, default `2.6`, soft-knee limited) in `/admin → 语音`.
@@ -158,7 +162,7 @@ If the user asks you to customize or extend the code, strictly respect these inv
 - **Chrome 61 WebView ES5 rule**: `homelab-panel/static/app.js` MUST remain strict ES5 (`var`, `function`, no `let`/`const`, no arrow functions, no template literals, no optional chaining). Always render dynamic text via `setText()` (`textContent`) or `escapeHtml()`.
 - **Cross-process APK config**: `MainActivity` and `PanelBridgeService` (`android:process=":bridge"`) MUST share settings through `ServerConfig.java` (`getFilesDir()/server.conf`) + `ACTION_RELOAD_CONFIG` Intent — never `SharedPreferences`.
 - **FastAPI route precedence**: Keep `/media/*` and `/static/assets/*` compatibility routes registered **before** `app.mount("/static", StaticFiles(...))`.
-- **CLI injection hardening**: Keep leading-alphanumeric regex validation and `--` option terminators on all `systemctl`, `ping`, `ssh`, and `sg` subprocess calls.
+- **CLI injection hardening**: Keep leading-alphanumeric regex validation and `--` option terminators on `systemctl`, `ping`, and `ssh`; keep strict UUID validation + `shlex.quote` on `sg` (`sg` itself does not accept `--`).
 - **Admin UI rebuild**: After editing `homelab-panel/admin-web/src/`, run `cd homelab-panel/admin-web && npm run build` (outputs to `homelab-panel/static/admin/`).
 - **Versioning**: Follow **SemVer** in `VERSION` and `CHANGELOG.md`. Only bump `android:versionCode` in `lx04-shell/AndroidManifest.xml` when `lx04-shell/` changes.
 - **Before any public push**: Run a privacy scan over `git ls-files` to ensure zero personal IPs, MACs, serials, keys, paths, or custom data leaked.

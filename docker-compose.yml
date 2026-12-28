@@ -1,8 +1,19 @@
+# WARNING: Docker published ports bypass ufw INPUT rules on Linux!
+# Bind explicitly to your LAN interface IP in production, e.g.:
+#   - "192.168.1.10:8088:8088"
+# Or filter traffic in the DOCKER-USER iptables chain. Never expose 8088 publicly.
 services:
   xiaoai-lx04-muse:
     build: .
     container_name: xiaoai-lx04-muse
     restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_RAW
     ports:
       - "8088:8088"
     volumes:
@@ -10,3 +21,8 @@ services:
     environment:
       - TZ=Asia/Shanghai
       - LX04_DATA_DIR=/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

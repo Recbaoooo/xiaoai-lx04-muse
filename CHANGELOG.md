@@ -3,6 +3,21 @@
 All notable changes to **xiaoai-lx04-muse** are documented in this file.
 Versioning follows **Semantic Versioning (`vMAJOR.MINOR.PATCH`)** — see the rules in [README.md](README.md#版本号规范versioning-rules).
 
+## [0.1.2] - 2026-12-28
+
+### Security
+- **Opt-in Wi-Fi ADB**: `device-scripts/99z_lx04_services.sh` now only enables TCP:5555 when `/data/adb/lx04/wifi_adb.enable` exists (via `deploy-lx04.sh --wifi-adb`) AND USB state is strictly `DISCONNECTED`.
+- **Android APK hardening (`versionCode=7`)**: `ServerConfig` accepts only local/LAN/Tailscale hosts and writes atomically with `fsync` + `.bak`; `MainActivity` disables `allowFileAccess`/`allowContentAccess`, adds same-origin navigation and JS Bridge origin checks, and restricts exported `server_url` Intent to first-time setup only; `PanelBridgeService` enforces 512 KB cap and atomic writes on floating avatar cache.
+- **Voice WebSocket hardening**: Added `MAX_VOICE_FRAME_PAYLOAD` (256 KB) check and optional `LX04_API_TOKEN` auth on `/ws/voice`; sanitized `max_tts_chars`/`tts_voice`/`tts_rate` and `reminder` length; UUID-validated `thread_id` on config load and quoted with `shlex.quote` for `sg`.
+- **Docker hardening**: Non-root `app` user, `HEALTHCHECK`, `init: true`, `no-new-privileges`, `cap_drop: [ALL]` + `cap_add: [NET_RAW]`, log rotation, and explicit warning that Docker published ports bypass `ufw`.
+
+### Fixed
+- **Config crash protection**: `server.py` no longer silently overwrites corrupted `config.json` — preserves `config.broken-<ts>.json`, leaves `.bak`, and uses `fsync` on writes; snapshot copy on `GET /api/config`; chime generation lock + 20s TTS timeout; async offloading for media uploads.
+- **Collector & KWS resilience**: Replaced concurrent refresh threads with worker `Event` wakeups and added exception logging in `collectors.py`; `kws_engine.py` retries model loading instead of permanently killing its worker thread.
+- **Deployment scripts**: `install-server.sh` checks Python >= 3.10, splits `requirements-kws.txt` out of pure-panel mode, validates port, enables `loginctl enable-linger`, adds systemd `StartLimit*`, and runs HTTP health check. `deploy-lx04.sh` grants `RECORD_AUDIO`, validates `$SERVER_URL`, checks single-device ADB target, and writes `server.conf` directly via root ADB. `download-models.sh` verifies required `.onnx` files.
+- **Flashing safety gates (`unlock-adb/`)**: `02_backup_brom.py` verifies all 6 critical partitions and writes SHA256 `manifest.json` (plus `--force` overwrite guard); `03_patch_boot.py` checks source LF before patching, detects `AVB0` footer, re-unpacks final image to verify kernel + cpio, and writes `<out>.json` manifest; `04_flash_unlock.py` hard-verifies both manifests and matching `--slot`; `05_debloat_and_magisk.ps1` brought to full parity with `.sh`.
+- **Docs alignment**: Updated `AGENTS.md`, `README.md`, and `docs/01~04` (Docker/ufw note, Wi-Fi ADB note, data-flow disclosure, Windows `.ps1` guide, `docs/04` links, and cleaned obsolete `.gitignore` rules).
+
 ## [0.1.1] - 2026-12-28
 
 ### Added

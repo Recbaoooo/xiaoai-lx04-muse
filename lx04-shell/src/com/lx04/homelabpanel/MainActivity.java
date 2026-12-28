@@ -64,11 +64,18 @@ public class MainActivity extends Activity {
         WebSettings ws = webView.getSettings();
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
+        ws.setAllowFileAccess(false);
+        ws.setAllowContentAccess(false);
         ws.setCacheMode(WebSettings.LOAD_NO_CACHE);
         ws.setUseWideViewPort(true);
         ws.setLoadWithOverviewMode(true);
         if (Build.VERSION.SDK_INT >= 17) {
             ws.setMediaPlaybackRequiresUserGesture(false);
+        }
+        if (Build.VERSION.SDK_INT >= 23) {
+            if (checkSelfPermission("android.permission.RECORD_AUDIO") != 0) {
+                Log.w(TAG, "RECORD_AUDIO permission not granted! Run: adb shell pm grant " + getPackageName() + " android.permission.RECORD_AUDIO");
+            }
         }
 
         webView.addJavascriptInterface(new Bridge(), "LX04Bridge");
@@ -82,6 +89,14 @@ public class MainActivity extends Activity {
         });
 
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                if (showingSetup && "about:blank".equals(url)) return false;
+                if (ServerConfig.isSameOrigin(url, currentServerUrl)) return false;
+                Log.w(TAG, "Blocked cross-origin navigation: " + url);
+                return true;
+            }
+
             @Override
             public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
                 if (showingSetup) return;
@@ -129,9 +144,15 @@ public class MainActivity extends Activity {
         if (intent == null) return false;
         String extra = intent.getStringExtra(EXTRA_SERVER_URL);
         if (extra == null || extra.trim().isEmpty()) return false;
+        // Security: only accept exported Intent server_url on first-time setup
+        // (already-configured devices must be updated via root deploy-lx04.sh or setup UI).
+        if (ServerConfig.hasConfiguredServer(this)) {
+            Log.w(TAG, "Ignored exported server_url intent because device is already configured");
+            return false;
+        }
         if (ServerConfig.saveServerUrl(this, extra)) {
             String saved = ServerConfig.getServerUrl(this);
-            Log.i(TAG, "Saved server_url from intent: " + saved);
+            Log.i(TAG, "Saved server_url from first-run intent: " + saved);
             PanelBridgeService.reloadConfig(this);
             return true;
         }
@@ -245,8 +266,40 @@ public class MainActivity extends Activity {
     }
 
     private final class Bridge {
+        private boolean isTrustedWebOrigin(boolean allowSetupPage) {
+            final String[] urlHolder = new String[]{""};
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                urlHolder[0] = webView != null ? webView.getUrl() : "";
+            } else {
+                final Object lock = new Object();
+                final boolean[] done = new boolean[]{false};
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        urlHolder[0] = webView != null ? webView.getUrl() : "";
+                        synchronized (lock) {
+                            done[0] = true;
+                            lock.notifyAll();
+                        }
+                    }
+                });
+                synchronized (lock) {
+                    long end = System.currentTimeMillis() + 500L;
+                    while (!done[0] && System.currentTimeMillis() < end) {
+                        try { lock.wait(100L); } catch (InterruptedException ignored) { break; }
+                    }
+                }
+            }
+            String u = urlHolder[0] != null ? urlHolder[0] : "";
+            if (allowSetupPage && showingSetup && ("about:blank".equals(u) || u.isEmpty())) {
+                return true;
+            }
+            return ServerConfig.isSameOrigin(u, currentServerUrl);
+        }
+
         @JavascriptInterface
         public void openClock() {
+            if (!isTrustedWebOrigin(false)) return;
             mainHandler.post(new Runnable() {
                 @Override
                 public void run() {
@@ -263,6 +316,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void openMiHome() {
+            if (!isTrustedWebOrigin(false)) return;
             mainHandler.post(new Runnable() {
                 @Override
                 public void run() {
@@ -287,6 +341,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void openSettings() {
+            if (!isTrustedWebOrigin(false)) return;
             mainHandler.post(new Runnable() {
                 @Override
                 public void run() {
@@ -304,6 +359,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void openStockHome() {
+            if (!isTrustedWebOrigin(false)) return;
             mainHandler.post(new Runnable() {
                 @Override
                 public void run() {
@@ -321,6 +377,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void setBrightness(final float val) {
+            if (!isTrustedWebOrigin(false)) return;
             mainHandler.post(new Runnable() {
                 @Override
                 public void run() {
@@ -338,6 +395,11 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void playAudioUrl(final String url, final boolean notifyEnd) {
+            if (!isTrustedWebOrigin(false)) return;
+            if (!ServerConfig.isSameOrigin(url, currentServerUrl)) {
+                Log.w(TAG, "Blocked cross-origin/non-HTTP playAudioUrl: " + url);
+                return;
+            }
             mainHandler.post(new Runnable() {
                 @Override
                 public void run() {
@@ -395,6 +457,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void stopAudio() {
+            if (!isTrustedWebOrigin(false)) return;
             mainHandler.post(new Runnable() {
                 @Override
                 public void run() {
@@ -405,6 +468,10 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void setServerUrl(final String rawUrl) {
+            if (!showingSetup && ServerConfig.hasConfiguredServer(MainActivity.this)) {
+                Log.w(TAG, "Blocked setServerUrl outside setup screen");
+                return;
+            }
             mainHandler.post(new Runnable() {
                 @Override
                 public void run() {
@@ -414,7 +481,7 @@ public class MainActivity extends Activity {
                         PanelBridgeService.reloadConfig(MainActivity.this);
                         if (webView != null) webView.loadUrl(currentServerUrl);
                     } else {
-                        showSetupPage("地址格式无效，请输入 http://IP:PORT");
+                        showSetupPage("地址格式无效或非局域网地址，请输入 http://192.168.x.x:PORT");
                     }
                 }
             });
@@ -422,6 +489,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void syncMascotName(final String name) {
+            if (!isTrustedWebOrigin(false)) return;
             if (name != null && !name.trim().isEmpty()) {
                 ServerConfig.saveMascotName(MainActivity.this, name);
             }
@@ -429,6 +497,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void openSetup() {
+            if (!isTrustedWebOrigin(true)) return;
             mainHandler.post(new Runnable() {
                 @Override
                 public void run() {

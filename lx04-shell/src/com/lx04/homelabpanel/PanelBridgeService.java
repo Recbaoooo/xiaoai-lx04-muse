@@ -169,38 +169,64 @@ public class PanelBridgeService extends Service {
             @Override
             public void run() {
                 HttpURLConnection conn = null;
+                InputStream is = null;
+                FileOutputStream fos = null;
+                File tmpFile = new File(getFilesDir(), "floating_avatar.jpg.tmp");
+                File cacheFile = new File(getFilesDir(), "floating_avatar.jpg");
+                final int maxBytes = 512 * 1024;
                 try {
                     String imgUrl = baseUrl + "media/mascot/idle";
                     conn = (HttpURLConnection) new URL(imgUrl).openConnection();
                     conn.setConnectTimeout(4000);
                     conn.setReadTimeout(5000);
                     if (conn.getResponseCode() == 200) {
-                        File cacheFile = new File(getFilesDir(), "floating_avatar.jpg");
-                        InputStream is = conn.getInputStream();
-                        FileOutputStream fos = new FileOutputStream(cacheFile, false);
+                        int contentLen = conn.getContentLength();
+                        if (contentLen > maxBytes) {
+                            Log.w(TAG, "floating avatar too large: " + contentLen);
+                            return;
+                        }
+                        is = conn.getInputStream();
+                        fos = new FileOutputStream(tmpFile, false);
                         byte[] buf = new byte[4096];
                         int n;
+                        int total = 0;
                         while ((n = is.read(buf)) > 0) {
+                            total += n;
+                            if (total > maxBytes) {
+                                Log.w(TAG, "floating avatar exceeded 512KB limit; aborting");
+                                fos.close();
+                                fos = null;
+                                tmpFile.delete();
+                                return;
+                            }
                             fos.write(buf, 0, n);
                         }
                         fos.flush();
+                        fos.getFD().sync();
                         fos.close();
-                        is.close();
-                        final Bitmap bm = BitmapFactory.decodeFile(cacheFile.getAbsolutePath());
-                        if (bm != null) {
-                            mainHandler.post(new Runnable() {
-                                @Override
-                                public void run() {
-                                    if (floatingImageView != null) {
-                                        floatingImageView.setImageBitmap(makeCircularIcon(bm, dp(44)));
+                        fos = null;
+                        if (total > 0 && tmpFile.renameTo(cacheFile)) {
+                            final Bitmap bm = BitmapFactory.decodeFile(cacheFile.getAbsolutePath());
+                            if (bm != null) {
+                                mainHandler.post(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        if (floatingImageView != null) {
+                                            floatingImageView.setImageBitmap(makeCircularIcon(bm, dp(44)));
+                                        }
                                     }
-                                }
-                            });
+                                });
+                            }
+                        } else {
+                            tmpFile.delete();
                         }
                     }
                 } catch (Throwable t) {
+                    tmpFile.delete();
                     Log.d(TAG, "floating avatar fetch skipped: " + t.getMessage());
                 } finally {
+                    if (is != null) try { is.close(); } catch (Throwable ignored) {}
+                    if (fos != null) try { fos.close(); } catch (Throwable ignored) {}
                     if (conn != null) conn.disconnect();
                 }
             }

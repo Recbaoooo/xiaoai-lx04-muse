@@ -38,14 +38,16 @@ am start-foreground-service -n com.lx04.homelabpanel/.PanelBridgeService >/dev/n
 am start -n com.lx04.homelabpanel/.MainActivity >/dev/null 2>&1
 echo "[$(date)] launched PanelBridgeService and com.lx04.homelabpanel (HOME)" >> "$LOG"
 
-# 4) Smart Wi-Fi ADB (only when powered by wall adapter, NOT PC USB host)
+# 4) Opt-in Wi-Fi ADB: only enable TCP 5555 when user explicitly opted in
+#    via /data/adb/lx04/wifi_adb.enable AND USB state is strictly DISCONNECTED.
+#    (Security: Wi-Fi ADB exposes an unauthenticated root shell on the LAN.)
 USB_STATE="$(cat /sys/class/android_usb/android0/state 2>/dev/null)"
 WLAN_IP="$(ip -4 addr show wlan0 2>/dev/null | grep 'inet ' | head -n 1)"
-if [ "$USB_STATE" != "CONFIGURED" ] && [ -n "$WLAN_IP" ]; then
+if [ -f /data/adb/lx04/wifi_adb.enable ] && [ "$USB_STATE" = "DISCONNECTED" ] && [ -n "$WLAN_IP" ]; then
     setprop service.adb.tcp.port 5555
     stop adbd
     start adbd
-    echo "[$(date)] smart wifi adb enabled ($WLAN_IP)" >> "$LOG"
+    echo "[$(date)] opt-in wifi adb enabled ($WLAN_IP)" >> "$LOG"
 else
-    echo "[$(date)] keeping USB adb (usb_state=$USB_STATE)" >> "$LOG"
+    echo "[$(date)] keeping USB adb only (opt_in=$([ -f /data/adb/lx04/wifi_adb.enable ] && echo yes || echo no), usb_state=$USB_STATE)" >> "$LOG"
 fi

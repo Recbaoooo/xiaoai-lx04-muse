@@ -200,6 +200,7 @@ class DualKwsEngine:
         self._reset_pending = False
         self._reload_pending = False
         self._stopping = False
+        self._stop_ev = threading.Event()
         self._ready = False
         self._last_wake_ts = 0.0
         self._zh = None
@@ -239,13 +240,17 @@ class DualKwsEngine:
 
     def stop(self) -> None:
         self._stopping = True
+        self._stop_ev.set()
         try:
             self._queue.put_nowait(None)
         except queue.Full:
             pass
         if self._worker is not None:
-            self._worker.join(timeout=2.0)
-            self._worker = None
+            self._worker.join(timeout=3.0)
+            if not self._worker.is_alive():
+                self._worker = None
+            else:
+                log.warning("DualKwsEngine worker did not exit within 3s")
 
     def set_paused(self, paused: bool) -> None:
         with self._lock:
@@ -362,9 +367,11 @@ class DualKwsEngine:
                 break
 
     def _run(self) -> None:
-        if not self._load_models():
-            return
         while not self._stopping:
+            if not self._ready:
+                if not self._load_models():
+                    self._stop_ev.wait(10.0)
+                    continue
             with self._lock:
                 do_reload = self._reload_pending
                 do_reset = self._reset_pending

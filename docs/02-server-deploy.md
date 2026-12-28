@@ -12,11 +12,15 @@
 ./scripts/install-server.sh --with-models
 ```
 
-默认监听 `0.0.0.0:8088`，建议通过防火墙限制仅局域网访问（例如 `sudo ufw allow from 192.168.1.0/24 to any port 8088 proto tcp`）。
+> **运行前提**：需要 **Python ≥ 3.10**；本服务状态保存在进程内存中，**必须以单 worker 运行**（禁止给 `uvicorn` 加 `--workers`）。
+
+默认监听 `0.0.0.0:8088`，**Homelab 裸机/systemd 模式**请通过防火墙限制仅局域网访问（例如 `sudo ufw allow from 192.168.1.0/24 to any port 8088 proto tcp`）。
 
 ---
 
 ## 方式 B：Docker 一键部署（纯信息面板模式）
+
+> **⚠️ 重要安全提示**：Linux 下 Docker 发布的端口（`-p 8088:8088`）**不受 `ufw` `INPUT` 规则管辖**！部署前建议把 `docker-compose.yml` 中的 `ports:` 改为绑定你的局域网网卡 IP（例如 `"192.168.1.10:8088:8088"`），或使用 `DOCKER-USER` iptables 规则限制来源网段。
 
 适合群晖 / 飞牛 / NAS 等仅运行 Docker 的环境：
 
@@ -65,7 +69,9 @@ sudo apt-get install -y openjdk-17-jdk aapt zipalign apksigner dalvik-exchange a
 ./scripts/deploy-lx04.sh --server http://<服务器IP>:8088 --wifi-adb
 ```
 
-如果直接安装预编译的通用 APK，首次打开会在音箱屏幕上显示服务器地址输入框，也可用一条 ADB 命令随时修改地址：
+> **安全说明**：`deploy-lx04.sh` 会自动通过 root ADB 写入 `server.conf` 并授予 `RECORD_AUDIO` 麦克风权限。`--wifi-adb` 会在局域网开启**免认证 root ADB（TCP:5555）**，仅在可信局域网显式开启。
+
+如果直接安装预编译的通用 APK，首次打开会在音箱屏幕上显示服务器地址输入框（仅接受局域网 / Tailscale 地址），也可用一条 ADB 命令在首次配置前注入：
 ```bash
 adb shell am start -n com.lx04.homelabpanel/.MainActivity --es server_url http://<服务器IP>:8088
 ```
