@@ -137,7 +137,7 @@ docker compose up -d
   - **`PATCH`（`0.1.x`）**：Bug 修复、安全加固、文档完善、音频 DSP 或 UI 微调（完全向后兼容 `data/config.json` 与现有 APK）。
   - **`MINOR`（`0.x.0`）**：新增小组件、后台新功能、脚本扩展、或新增 APK / API 能力（配置字段自动向后兼容迁移）。
   - **`MAJOR`（`1.0.0` 及以后）**：经多设备长期验证稳定后升为 `v1.0.0`；此后仅在破坏性协议/配置架构变更时递增主版本号。
-- **发版同步约定**：每次发版同步更新 `VERSION`、`CHANGELOG.md`、`homelab-panel/server.py`、`homelab-panel/admin-web/package.json`；当 `lx04-shell/` 有改动时同步更新 `AndroidManifest.xml`（`versionName` 与 Tag 一致，`versionCode` 严格单调递增，当前为 `7`）。
+- **发版同步约定**：每次发版同步更新 `VERSION`、`CHANGELOG.md`、`homelab-panel/server.py`、`homelab-panel/admin-web/package.json`；当 `lx04-shell/` 有改动时同步更新 `AndroidManifest.xml`（`versionName` 与 Tag 一致，`versionCode` 严格单调递增，当前为 `8`）。
 
 ---
 

@@ -26,8 +26,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [ "$VOICE_TOKEN_MODE" = "set" ]; then
-  if [ -z "$VOICE_TOKEN" ] || ! [[ "$VOICE_TOKEN" =~ ^[^[:space:]]+$ ]]; then
-    echo "[错误] --voice-token 不能为空且不能包含空白或换行符。" >&2
+  if [ -z "$VOICE_TOKEN" ] || ! [[ "$VOICE_TOKEN" =~ ^[A-Za-z0-9._~-]+$ ]]; then
+    echo "[错误] --voice-token 仅支持 ASCII 安全字符 [A-Za-z0-9._~-]（不可含空白或非 ASCII 字符）。" >&2
     exit 1
   fi
 fi

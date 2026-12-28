@@ -466,7 +466,7 @@ def _load_config() -> dict[str, Any]:
                 log.warning("Invalid voice.thread_id in config.json; generating fresh UUID")
                 v["thread_id"] = str(uuid.uuid4())
             if v.get("provider") not in ("muse", "none"):
-                v["provider"] = "muse"
+                v["provider"] = "none"
             v["kws_zh_extra"] = _sanitize_extra_kws(v.get("kws_zh_extra"))
             v["kws_en_extra"] = _sanitize_extra_kws(v.get("kws_en_extra"))
             m = merged.setdefault("mascot", {})
@@ -542,7 +542,7 @@ collector = MetricsCollector(
     lon=float(_config["weather"]["lon"]),
     homelab_services=(_config.get("homelab") or {}).get("services"),
     network_cfg=_config.get("network"),
-    voice_provider=str((_config.get("voice") or {}).get("provider", "muse")),
+    voice_provider=str((_config.get("voice") or {}).get("provider", "none")),
 )
 
 _state_lock = threading.Lock()
@@ -783,7 +783,7 @@ def _ask_muse_worker(text: str, source: str, session_id: str) -> None:
     with _cfg_lock:
         vcfg = dict(_config["voice"])
         mascot_name = str((_config.get("mascot") or {}).get("name") or "Muse").strip() or "Muse"
-    if vcfg.get("provider", "muse") == "none":
+    if vcfg.get("provider", "none") == "none":
         msg = f"{mascot_name} 语音助手未启用，当前为纯信息面板模式。"
         with _state_lock:
             _state["reply"] = msg
@@ -1029,7 +1029,7 @@ async def update_config(request: Request) -> JSONResponse:
         merged["homelab"] = {"services": _sanitize_homelab_services((merged.get("homelab") or {}).get("services"))}
         v_cfg = merged.setdefault("voice", {})
         if v_cfg.get("provider") not in ("muse", "none"):
-            v_cfg["provider"] = "muse"
+            v_cfg["provider"] = "none"
         v_cfg["kws_zh_extra"] = _sanitize_extra_kws(v_cfg.get("kws_zh_extra"))
         v_cfg["kws_en_extra"] = _sanitize_extra_kws(v_cfg.get("kws_en_extra"))
         v_cfg["mic_gain"] = round(_safe_float(v_cfg.get("mic_gain"), 1.0, 20.0, float(old_v.get("mic_gain", 6.0))), 1)
@@ -1065,7 +1065,7 @@ async def update_config(request: Request) -> JSONResponse:
     collector.update_settings(
         homelab_services=new_svcs,
         network_cfg=new_net,
-        voice_provider=str(new_v.get("provider", "muse")),
+        voice_provider=str(new_v.get("provider", "none")),
     )
 
     if (
@@ -1077,7 +1077,7 @@ async def update_config(request: Request) -> JSONResponse:
 
     kws_engine.reload_keywords(new_v.get("kws_zh_extra"), new_v.get("kws_en_extra"))
     kws_engine.set_sensitivity(str(new_v.get("wake_sensitivity", "default")))
-    if new_v.get("provider", "muse") != "none" and not kws_engine.ready:
+    if new_v.get("provider", "none") != "none" and not kws_engine.ready:
         kws_engine.start()
     _send_vb_cmd("reload_config")
     return JSONResponse({"ok": True, "config": merged})
@@ -1146,7 +1146,7 @@ def dashboard(client: str | None = None) -> JSONResponse:
         "homelab": snap["homelab"],
         "muse": {
             "name": str((cfg.get("mascot") or {}).get("name") or "Muse"),
-            "provider": str((cfg.get("voice") or {}).get("provider", "muse")),
+            "provider": str((cfg.get("voice") or {}).get("provider", "none")),
             "online": snap["homelab"]["muse_online"],
             "state": st["muse_state"],
             "prompt": st["prompt"],
@@ -1385,7 +1385,7 @@ async def ws_voice(ws: WebSocket) -> None:
     global _vb_loop, _vb_writer
     if _OPTIONAL_API_TOKEN:
         provided = ws.query_params.get("token") or ws.headers.get("x-lx04-token") or ""
-        if not hmac.compare_digest(provided, _OPTIONAL_API_TOKEN):
+        if not hmac.compare_digest(provided.encode("utf-8"), _OPTIONAL_API_TOKEN.encode("utf-8")):
             await ws.close(code=1008, reason="unauthorized")
             return
     await ws.accept()
