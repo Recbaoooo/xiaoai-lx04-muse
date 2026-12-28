@@ -1,0 +1,123 @@
+# xiaoai-lx04-muse
+
+将一台小米小爱触屏音箱 **LX04 (`mi_lx04`)** 改造成 **24/7 Homelab 智能桌面副屏 + Meta Muse 实时语音助手** —— 完整保留原生小爱远场唤醒、米家智能家居与蓝牙音箱。
+
+> **English Overview:** Turn a Xiaomi XiaoAI Touchscreen Speaker **LX04 (`mi_lx04`, MT8167S, Android 8.1)** into a 24/7 Homelab smart display & optional **Meta Muse** realtime voice assistant while keeping native XiaoAi, MiHome, Bluetooth Mesh, and Bluetooth speaker features intact. Includes a step-by-step **BROM backup → Magisk v27 offline patch → promptless root ADB** toolkit (`unlock-adb/`), a **zero-code Apple Liquid Glass `/admin` console** with a 12×6 drag-and-drop layout editor and custom mascot/background uploads, **Chrome 61 ES5 speaker UI**, a **generic runtime-configurable APK**, Docker support for panel-only mode, and bilingual local `sherpa-onnx` wake words.
+
+> **⚠️ 安全提示（LAN Only）**：管理后台 `/admin` 与 API **默认无密码鉴权**。**切勿将 `8088` 端口直接暴露到公网！** 请通过防火墙限制仅可信局域网访问（如 `ufw`），如需远程访问请使用 Tailscale / WireGuard 或带身份验证的反向代理。
+
+---
+
+## 效果预览
+
+| 音箱端面板（`800×480` · 原生适配 Chrome 61） | Liquid Glass 管理后台（`/admin`） |
+| --- | --- |
+| ![LX04 Panel Preview](docs/images/panel-preview.png) | ![Admin Console Preview](docs/images/admin-preview.png) |
+
+---
+
+## 核心特性
+
+- **完整闭环**：内置从零开始的 **BROM 原厂备份 → Magisk v27 离线修补 → 免弹窗 Root ADB → 无侵入精简防 OTA** 分步工具箱（`unlock-adb/`）。
+- **零改代码个性化**：Apple Liquid Glass 风格 `/admin` 控制台支持：
+  - **12×6 自由网格布局编辑器**（11 种小组件、自由拖拽缩放、多主题切换、自定义背景上传、任意放置快捷按钮栏）；
+  - **助手昵称、形象与状态动画自定义**（内置「极光灵球」与「桌面小机器人」开源预设，支持上传自己的头像与可选 MP4 状态视频）；
+  - **自定义中英文唤醒词**与天气城市/坐标；
+  - **可选软路由 SSH 遥测与自定义 systemd 服务监控**（没有 OpenWrt 也能零报错使用）。
+- **纯面板 / Muse 实时语音双模式**：没有 Meta Muse 账号也能直接跑时钟 + 天气 + Homelab 监控 + 米家入口；配置 Muse 后即可开启双语本地唤醒（`sherpa-onnx`）与低延迟实时语音对话。
+- **免编译通用 APK**：通用壳 `lx04-panel.apk` 支持运行时配置服务器地址（界面直接输入或一条 ADB 命令注入），悬浮返回球自动同步自定义头像。
+- **专为老 WebView 优化**：前端采用严格 ES5，原生适配 LX04 Chrome 61 `800×480` 触控屏（零缩放偏移、防误触漂移）。
+
+---
+
+## 目录结构
+
+```text
+xiaoai-lx04-muse/
+├── unlock-adb/        # 前期解锁拿 Root ADB 工具箱（BROM 备份/修补/刷入/回滚/Magisk 精简）
+├── homelab-panel/     # FastAPI 后端 + ES5 音箱前端 + React Liquid Glass 管理台（含预构建 static/admin）
+├── lx04-shell/        # 音箱端轻量 APK 壳（支持免编译运行时改服务器地址 + build.sh）
+├── device-scripts/    # 音箱端开机守护、精简恢复与智能 Wi-Fi ADB 脚本
+├── scripts/           # 服务端一键安装、KWS 模型下载、音箱一键部署脚本
+├── docs/              # 分阶段详细图文教程、预览图与故障排查
+├── Dockerfile         # 纯面板模式 Docker 镜像（轻量依赖，不含 sherpa-onnx）
+├── docker-compose.yml # 30 秒拉起纯信息面板
+└── data/              # [.gitignore] 运行时个人数据：config.json、mascot/、backgrounds/、history.json
+```
+
+---
+
+## 快速开始（3 步闭环）
+
+### 第 1 步：获取 LX04 Root ADB 与精简防 OTA
+
+> **⚠️ 风险提示**：刷机涉及引导分区操作。请务必在步骤 2 中完整备份原厂关键分区并离线保存（尤其是 `nvram`、`proinfo`、`seccfg`、`boot_a/b`）。详细踩坑与原理见 [docs/01-unlock-and-adb.md](docs/01-unlock-and-adb.md)。
+
+```bash
+cd unlock-adb
+python3 run_wizard.py
+```
+
+向导将引导你依次完成：
+1. 环境准备（`01_setup_env.sh` / `01_setup_env.ps1`）
+2. BROM 备份原厂关键分区（`02_backup_brom.py`，自动规避 `--noreconnect` 坑）
+3. 离线修补 `boot` + **5 项刷前强制校验**（`03_patch_boot.py`）
+4. 解锁 `seccfg` 并刷入修补镜像（`04_flash_unlock.py`；附 `restore_stock.py` 紧急回滚）
+5. 补齐 Magisk 运行环境并无侵入屏蔽常驻 `MicoVoip` / `MicoRomUpdate`（`05_debloat_and_magisk.sh`）
+
+### 第 2 步：部署服务端
+
+#### 方式 A：Linux / Ubuntu Homelab 一键安装（推荐，支持完整 Muse 语音与 systemd 监控）
+```bash
+# 纯面板模式
+./scripts/install-server.sh
+
+# 启用本地双语唤醒词（自动下载 sherpa-onnx 3.3M int8 模型）
+./scripts/install-server.sh --with-models
+```
+
+#### 方式 B：Docker 一键体验（纯信息面板模式）
+```bash
+docker compose up -d
+```
+
+启动后访问 `http://<服务器IP>:8088/admin` 即可自定义布局、上传形象与背景、设置天气城市和监控服务。详见 [docs/02-server-deploy.md](docs/02-server-deploy.md)。
+
+### 第 3 步：一键部署到 LX04 音箱
+
+```bash
+# 可直接从 GitHub Releases 下载预编译通用 APK，或自行编译（无需写死服务器 IP）：
+./lx04-shell/build.sh
+
+# 一键安装 APK、授权悬浮窗/保活、推送守护脚本并注入服务器地址（可选加 --wifi-adb 开启无线调试）：
+./scripts/deploy-lx04.sh --server http://<服务器IP>:8088 --wifi-adb
+```
+
+---
+
+## 接入 Meta Muse 实时语音（可选）
+
+详见 [docs/03-voice-muse.md](docs/03-voice-muse.md)。核心安全原则：
+- 建议为 `musegadget` 创建低权限专用系统账户；
+- `lx04-muse-voice.service` 仅监听 `127.0.0.1:18089`（loopback-only），由面板服务代理 WebSocket；
+- 支持后台自由增删自定义中文唤醒词并热重载。
+
+---
+
+## 版本号规范（Versioning Rules）
+
+本项目以根目录 [VERSION](VERSION) 为单一版本真源，遵循 **Semantic Versioning (`vMAJOR.MINOR.PATCH`)**，变更历史见 [CHANGELOG.md](CHANGELOG.md)：
+
+- **早期迭代期（`0.y.z`，当前 `v0.1.0`）**：
+  - **`PATCH`（`0.1.x`）**：Bug 修复、安全加固、文档完善、音频 DSP 或 UI 微调（完全向后兼容 `data/config.json` 与现有 APK）。
+  - **`MINOR`（`0.x.0`）**：新增小组件、后台新功能、脚本扩展、或新增 APK / API 能力（配置字段自动向后兼容迁移）。
+  - **`MAJOR`（`1.0.0` 及以后）**：经多设备长期验证稳定后升为 `v1.0.0`；此后仅在破坏性协议/配置架构变更时递增主版本号。
+- **发版同步约定**：每次发版同步更新 `VERSION`、`CHANGELOG.md`、`homelab-panel/server.py`、`homelab-panel/admin-web/package.json` 与 `lx04-shell/AndroidManifest.xml`（`versionName` 与 Git Tag 一致，Android `versionCode` 严格单调递增，当前为 `6`）。
+
+---
+
+## 开源许可与合规声明
+
+- 本项目代码采用 [MIT License](LICENSE) 开源。
+- 仓库**不包含**任何小米原厂固件分区、`Magisk.apk`、`adbkey` 或第三方闭源二进制；所有工具与固件均由用户在本机从官方渠道获取并离线处理。
+- 默认形象（「极光灵球」「桌面小机器人」）均为本项目原创生成，欢迎替换为你自己的形象或宠物照片。

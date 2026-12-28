@@ -1,0 +1,491 @@
+import { useEffect, useRef, useState } from 'react';
+import { GlassButton, GlassSegmented, GlassSlider, GlassSwitch } from '@zakisheriff/liquid-glass';
+import { Copy, MessageCircle, Mic, Play, Plus, PlusCircle, Square, Trash2, Volume2 } from 'lucide-react';
+import { previewTts } from '../api';
+import { generateUuidV4, type DashboardData, type PanelConfig, type WakeSensitivity } from '../types';
+
+interface VoiceTabProps {
+  dashboard: DashboardData | null;
+  config: PanelConfig;
+  onUpdateVoice: (patch: Partial<PanelConfig['voice']>) => void;
+  onToast: (msg: string, ok?: boolean) => void;
+}
+
+const SENS_OPTIONS: WakeSensitivity[] = ['low', 'default', 'high'];
+const SENS_LABELS = ['low 低误唤醒', 'default 均衡', 'high 高灵敏'];
+
+export function VoiceTab({ dashboard, config, onUpdateVoice, onToast }: VoiceTabProps) {
+  const vb = dashboard?.voice_bridge;
+  const v = config.voice;
+  const mascotName = config.mascot.name || dashboard?.muse.name || 'Muse';
+  const sensIdx = Math.max(0, SENS_OPTIONS.indexOf(v.wake_sensitivity));
+
+  const [newKwLabel, setNewKwLabel] = useState('');
+  const [newKwPinyin, setNewKwPinyin] = useState('');
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewPlaying, setPreviewPlaying] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+    };
+  }, []);
+
+  const stopPreview = () => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    setPreviewPlaying(false);
+  };
+
+  const handlePreviewTts = async () => {
+    if (previewPlaying) {
+      stopPreview();
+      return;
+    }
+    setPreviewLoading(true);
+    try {
+      const res = await previewTts(v.tts_voice, v.tts_rate);
+      if (!res.ok || !res.url) {
+        onToast('试听合成失败，请稍后重试', false);
+        return;
+      }
+      stopPreview();
+      const audio = new Audio(res.url);
+      audioRef.current = audio;
+      audio.onended = () => setPreviewPlaying(false);
+      audio.onerror = () => {
+        setPreviewPlaying(false);
+        onToast('浏览器播放失败', false);
+      };
+      setPreviewPlaying(true);
+      await audio.play();
+    } catch {
+      setPreviewPlaying(false);
+      onToast('试听失败，请检查网络或浏览器音频权限', false);
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const rmsPct = Math.min(100, Math.round(((vb?.raw_rms ?? 0) / 1800) * 100));
+  const boostedPct = Math.min(100, Math.round(((vb?.boosted_rms ?? 0) / 6000) * 100));
+  const metaPct = Math.min(100, Math.round((vb?.meta_peak_score ?? 0) * 100));
+
+  const handleNewThread = () => {
+    const id = generateUuidV4();
+    onUpdateVoice({ thread_id: id });
+    onToast('已生成新旁聊 UUID，点击下方“保存并生效”应用');
+  };
+
+  const handleCopyThread = async () => {
+    try {
+      await navigator.clipboard.writeText(v.thread_id || '');
+      onToast('已复制旁聊 Thread ID');
+    } catch {
+      onToast('浏览器限制剪贴板，请手动复制', false);
+    }
+  };
+
+  return (
+    <>
+      {/* Live Acoustics & KWS Card */}
+      <section className="content-card">
+        <div className="card-head">
+          <div className="card-title-group">
+            <span className="card-icon">
+              <Mic size={16} />
+            </span>
+            <div>
+              <h2 className="card-title">实时声学与双语唤醒词</h2>
+              <div className="card-sub">
+                {vb?.connected
+                  ? `已连接 · ${vb.state === 'calling' ? '实时通话中' : '监听中'} · 累计唤醒 ${vb.wakes} 次`
+                  : '麦克风桥未连接'}
+              </div>
+            </div>
+          </div>
+          <span className={`chip ${vb?.kws_ready ? 'ok' : 'warn'}`}>
+            {vb?.kws_ready ? 'KWS 模型就绪' : 'KWS 未就绪'}
+          </span>
+        </div>
+
+        <div className="tile-grid-3">
+          <div className="solid-tile">
+            <div className="tile-k">
+              <span>原始 RMS</span>
+              <span className="tabular">{Math.round(vb?.raw_rms ?? 0)}</span>
+            </div>
+            <div className="meter-bar">
+              <div className="meter-fill ok" style={{ width: `${Math.max(2, rmsPct)}%` }} />
+            </div>
+            <div className="tile-meta">硬件 3ch 平均底噪 / 人声电平</div>
+          </div>
+
+          <div className="solid-tile">
+            <div className="tile-k">
+              <span>增益后 RMS</span>
+              <span className="tabular">{Math.round(vb?.boosted_rms ?? 0)}</span>
+            </div>
+            <div className="meter-bar">
+              <div className="meter-fill" style={{ width: `${Math.max(2, boostedPct)}%` }} />
+            </div>
+            <div className="tile-meta tabular">当前软件增益 {v.mic_gain.toFixed(1)}×</div>
+          </div>
+
+          <div className="solid-tile">
+            <div className="tile-k">
+              <span>Meta 峰值分数</span>
+              <span className="tabular">{(vb?.meta_peak_score ?? 0).toFixed(2)}</span>
+            </div>
+            <div className="meter-bar">
+              <div className="meter-fill warn" style={{ width: `${Math.max(2, metaPct)}%` }} />
+            </div>
+            <div className="tile-meta">
+              最近命中：{vb?.last_keyword || '暂无'}
+            </div>
+          </div>
+        </div>
+
+        <div className="kw-list" aria-label="生效的双语唤醒词">
+          {(vb?.kws_keywords?.length ? vb.kws_keywords : ['嘿缪斯', '嗨缪斯', '你好缪斯', '哈喽缪斯', 'Hey Muse', 'Hi Muse', 'OK Muse']).map((kw) => (
+            <span
+              key={kw}
+              className={`kw-pill ${vb?.last_keyword === kw ? 'active' : ''}`}
+            >
+              {kw}
+            </span>
+          ))}
+        </div>
+
+        <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--card-border)' }}>
+          <div className="control-label" style={{ marginBottom: '6px' }}>自定义中文唤醒词（保存后热重载）</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '8px' }}>
+            {(v.kws_zh_extra ?? []).map((kw, idx) => (
+              <div key={`${kw.label}-${idx}`} className="solid-tile" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '6px 10px' }}>
+                <div>
+                  <span className="control-label" style={{ fontSize: '13px' }}>{kw.label}</span>
+                  <span className="control-desc" style={{ marginLeft: '8px', fontFamily: 'var(--font-mono)', fontSize: '11.5px' }}>{kw.pinyin}</span>
+                </div>
+                <GlassButton
+                  variant="clear"
+                  size="sm"
+                  onClick={() => onUpdateVoice({ kws_zh_extra: (v.kws_zh_extra ?? []).filter((_, i) => i !== idx) })}
+                  icon={<Trash2 size={13} />}
+                  aria-label={`移除 ${kw.label}`}
+                />
+              </div>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              type="text"
+              className="native-input"
+              style={{ width: '130px' }}
+              placeholder="名称，如 你好小猫"
+              value={newKwLabel}
+              onChange={(e) => setNewKwLabel(e.target.value)}
+            />
+            <input
+              type="text"
+              className="native-input"
+              style={{ flex: 1, minWidth: '180px' }}
+              placeholder="声韵拼音，如 n ǐ h ǎo x iǎo m āo"
+              value={newKwPinyin}
+              onChange={(e) => setNewKwPinyin(e.target.value)}
+            />
+            <GlassButton
+              variant="glass"
+              size="sm"
+              onClick={() => {
+                const label = newKwLabel.trim();
+                const pinyin = newKwPinyin.trim();
+                if (!label || !pinyin) {
+                  onToast('请同时填写显示名称和声韵拼音', false);
+                  return;
+                }
+                onUpdateVoice({ kws_zh_extra: [...(v.kws_zh_extra ?? []), { label, pinyin }] });
+                setNewKwLabel('');
+                setNewKwPinyin('');
+              }}
+              icon={<Plus size={14} />}
+            >
+              添加
+            </GlassButton>
+          </div>
+        </div>
+      </section>
+
+      <div className="equal-2">
+        {/* Wake & Call Parameters */}
+        <section className="content-card">
+          <div className="card-head">
+            <div className="card-title-group">
+              <span className="card-icon">
+                <Mic size={16} />
+              </span>
+              <div>
+                <h2 className="card-title">唤醒与通话参数</h2>
+                <div className="card-sub">调节语音引擎模式、灵敏度、增益与静音超时</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="control-group">
+            <div className="seg-box">
+              <span className="seg-box-label">语音助手模式</span>
+              <GlassSegmented
+                options={['Meta Muse 实时语音', '仅信息面板（关闭语音）']}
+                value={v.provider === 'none' ? 1 : 0}
+                size="sm"
+                onChange={(i) => onUpdateVoice({ provider: i === 1 ? 'none' : 'muse' })}
+                aria-label="语音助手模式"
+              />
+            </div>
+
+            <div className="control-row">
+              <div>
+                <div className="control-label">启用本地双语唤醒</div>
+                <div className="control-desc">嘿缪斯 / 你好缪斯 / Hey Muse 及上方自定义词</div>
+              </div>
+              <GlassSwitch
+                checked={v.wake_enabled}
+                onChange={(checked) => onUpdateVoice({ wake_enabled: checked })}
+                aria-label="启用本地双语唤醒"
+              />
+            </div>
+
+            <div className="seg-box">
+              <span className="seg-box-label">唤醒灵敏度</span>
+              <GlassSegmented
+                options={SENS_LABELS}
+                value={sensIdx}
+                size="sm"
+                onChange={(i) => onUpdateVoice({ wake_sensitivity: SENS_OPTIONS[i] })}
+                aria-label="唤醒灵敏度"
+              />
+            </div>
+
+            <div className="slider-block">
+              <div className="slider-head">
+                <span className="control-label">麦克风软件增益</span>
+                <span className="slider-val tabular">{v.mic_gain.toFixed(1)}×</span>
+              </div>
+              <GlassSlider
+                min={1}
+                max={20}
+                step={0.5}
+                value={v.mic_gain}
+                onChange={(val) => onUpdateVoice({ mic_gain: Number(val.toFixed(1)) })}
+                aria-label="麦克风软件增益"
+              />
+            </div>
+
+            <div className="slider-block">
+              <div className="slider-head">
+                <span className="control-label">Muse 回答音量增益</span>
+                <span className="slider-val tabular">{(v.playback_gain ?? 2.6).toFixed(1)}×</span>
+              </div>
+              <GlassSlider
+                min={1}
+                max={5}
+                step={0.1}
+                value={v.playback_gain ?? 2.6}
+                onChange={(val) => onUpdateVoice({ playback_gain: Number(val.toFixed(1)) })}
+                aria-label="Muse 回答音量增益"
+              />
+              <div className="control-desc" style={{ marginTop: '4px' }}>自动软限幅防破音，调至与小爱同学音量一致</div>
+            </div>
+
+            <div className="slider-block">
+              <div className="slider-head">
+                <span className="control-label">实时通话静音超时</span>
+                <span className="slider-val tabular">{v.voice_idle_timeout} 秒</span>
+              </div>
+              <GlassSlider
+                min={8}
+                max={60}
+                step={1}
+                value={v.voice_idle_timeout}
+                onChange={(val) => onUpdateVoice({ voice_idle_timeout: Math.round(val) })}
+                aria-label="实时通话静音超时"
+              />
+            </div>
+
+            <div className="slider-block">
+              <div className="slider-head">
+                <span className="control-label">播完自动回主屏</span>
+                <span className="slider-val tabular">{v.auto_return_sec} 秒</span>
+              </div>
+              <GlassSlider
+                min={5}
+                max={120}
+                step={1}
+                value={v.auto_return_sec}
+                onChange={(val) => onUpdateVoice({ auto_return_sec: Math.round(val) })}
+                aria-label="播完自动回主屏"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Thread ID & TTS Settings */}
+        <section className="content-card">
+          <div className="card-head">
+            <div className="card-title-group">
+              <span className="card-icon ok">
+                <Volume2 size={16} />
+              </span>
+              <div>
+                <h2 className="card-title">旁聊会话与 TTS 播报</h2>
+                <div className="card-sub">所有语音与后台问答共用固定旁聊</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="control-group">
+            <div className="field">
+              <label htmlFor="cfg-thread-id">
+                <MessageCircle size={13} style={{ verticalAlign: '-2px', marginRight: '5px' }} />
+                Muse 旁聊 Thread ID (UUID)
+              </label>
+              <input
+                id="cfg-thread-id"
+                type="text"
+                className="native-input tabular"
+                style={{ fontFamily: 'var(--font-mono)', fontSize: '12.5px' }}
+                value={v.thread_id}
+                onChange={(e) => onUpdateVoice({ thread_id: e.target.value })}
+                placeholder="留空或点击下方新建旁聊自动生成 UUID"
+              />
+              <div className="btn-grid" style={{ marginTop: '4px' }}>
+                <GlassButton
+                  variant="glass"
+                  size="sm"
+                  onClick={handleNewThread}
+                  icon={<PlusCircle size={15} />}
+                >
+                  新建旁聊
+                </GlassButton>
+                <GlassButton
+                  variant="glass"
+                  size="sm"
+                  onClick={() => void handleCopyThread()}
+                  icon={<Copy size={14} />}
+                >
+                  复制 ID
+                </GlassButton>
+              </div>
+            </div>
+
+            <div className="control-row">
+              <div>
+                <div className="control-label">开启回复 TTS 播报</div>
+                <div className="control-desc">文字提问后自动合成 MP3 下发播报</div>
+              </div>
+              <GlassSwitch
+                checked={v.tts_enabled}
+                onChange={(checked) => onUpdateVoice({ tts_enabled: checked })}
+                aria-label="开启回复 TTS 播报"
+              />
+            </div>
+
+            <div className="control-row">
+              <div>
+                <div className="control-label">开启思考过渡语</div>
+                <div className="control-desc">转接 Muse 思考期间先播放提示语</div>
+              </div>
+              <GlassSwitch
+                checked={v.thinking_tts_enabled}
+                onChange={(checked) => onUpdateVoice({ thinking_tts_enabled: checked })}
+                aria-label="开启思考过渡语"
+              />
+            </div>
+
+            <div className="status-banner" style={{ marginTop: 0 }}>
+              <strong>音色说明：</strong>语音唤醒（{mascotName} / Hey Muse）与「立即对话」直接播放 <strong>Meta Muse 原声</strong>；下方 edge-tts 音色仅用于后台文字提问与思考过渡语。
+            </div>
+
+            <div className="field-grid">
+              <div className="field">
+                <label htmlFor="cfg-tts-voice">TTS 音色（edge-tts）</label>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <select
+                    id="cfg-tts-voice"
+                    className="native-select"
+                    style={{ flex: 1, minWidth: 0 }}
+                    value={v.tts_voice}
+                    onChange={(e) => {
+                      stopPreview();
+                      onUpdateVoice({ tts_voice: e.target.value });
+                    }}
+                  >
+                    <option value="zh-CN-XiaoxiaoNeural">晓晓（温暖女声）</option>
+                    <option value="zh-CN-XiaoyiNeural">晓伊（活泼女声）</option>
+                    <option value="zh-CN-YunxiNeural">云希（阳光男声）</option>
+                    <option value="zh-CN-YunjianNeural">云健（沉稳男声）</option>
+                    <option value="zh-CN-liaoning-XiaobeiNeural">晓北（东北口音）</option>
+                  </select>
+                  <GlassButton
+                    variant={previewPlaying ? 'destructive' : 'glass'}
+                    size="sm"
+                    disabled={previewLoading}
+                    onClick={() => void handlePreviewTts()}
+                    icon={previewPlaying ? <Square size={14} /> : <Play size={14} />}
+                    style={{ flexShrink: 0 }}
+                  >
+                    {previewLoading ? '合成…' : previewPlaying ? '停止' : '试听'}
+                  </GlassButton>
+                </div>
+              </div>
+              <div className="field">
+                <label htmlFor="cfg-tts-rate">TTS 语速</label>
+                <input
+                  id="cfg-tts-rate"
+                  type="text"
+                  className="native-input"
+                  value={v.tts_rate}
+                  onChange={(e) => onUpdateVoice({ tts_rate: e.target.value })}
+                  placeholder="+6%"
+                />
+              </div>
+            </div>
+
+            <div className="field">
+              <label htmlFor="cfg-phrase">思考过渡语</label>
+              <input
+                id="cfg-phrase"
+                type="text"
+                className="native-input"
+                value={v.thinking_phrase}
+                onChange={(e) => onUpdateVoice({ thinking_phrase: e.target.value })}
+              />
+            </div>
+
+            <div className="field">
+              <label htmlFor="cfg-triggers">备用文本触发词（逗号分隔，仅 legacy API 使用）</label>
+              <textarea
+                id="cfg-triggers"
+                className="native-textarea"
+                style={{ minHeight: '64px' }}
+                value={(v.triggers || []).join('，')}
+                onChange={(e) => {
+                  const arr = e.target.value
+                    .split(/[,，\n]+/)
+                    .map((s) => s.trim())
+                    .filter(Boolean);
+                  onUpdateVoice({ triggers: arr });
+                }}
+              />
+            </div>
+          </div>
+        </section>
+      </div>
+    </>
+  );
+}

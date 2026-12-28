@@ -1,0 +1,37 @@
+# Personal runtime data (config, chat history, custom avatars/videos, uploaded backgrounds)
+/data/
+homelab-panel/config.json
+homelab-panel/history.json
+homelab-panel/static/assets/mascot/
+homelab-panel/static/assets/backgrounds/
+
+# Unlock/ADB backups, firmware images, tools & private keys (NEVER commit)
+unlock-adb/backups/
+unlock-adb/build/
+unlock-adb/tools/
+unlock-adb/.venv-mtk/
+backups/
+*.tar.gz
+*.bin
+*.img
+*.apk
+*.keystore
+*adbkey*
+merged_adb_keys
+
+# Python / Node / Android build artifacts
+homelab-panel/.venv/
+homelab-panel/models/
+homelab-panel/admin-web/node_modules/
+lx04-shell/build/
+__pycache__/
+*.py[cod]
+*.tmp
+
+# Local secrets & private workspaces
+.env
+.env.*
+.phase1/
+HANDOFF_FOR_HOME_UBUNTU.md
+START_PROMPT_FOR_HOME_UBUNTU.txt
+.DS_Store

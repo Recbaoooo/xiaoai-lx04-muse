@@ -1,0 +1,75 @@
+{
+  "weather": {
+    "city": "北京",
+    "lat": 39.9042,
+    "lon": 116.4074
+  },
+  "display": {
+    "mode": "desk",
+    "active_layout_id": "custom_desk"
+  },
+  "theme": {
+    "mode": "auto",
+    "day_start": "07:00",
+    "night_start": "21:30",
+    "night_brightness": 0.14
+  },
+  "mascot": {
+    "name": "Muse",
+    "preset": "orb",
+    "ambient_interval_sec": 60,
+    "reminder": "喊「嘿缪斯 / Hey Muse」· 小爱原厂"
+  },
+  "network": {
+    "router_ssh_host": "",
+    "router_wan_iface": "pppoe-wan",
+    "router_lan_bridge": "br-lan",
+    "router_label": "路由器",
+    "ping_targets": [
+      "223.5.5.5",
+      "114.114.114.114"
+    ]
+  },
+  "homelab": {
+    "services": [
+      {
+        "label": "Muse",
+        "unit": "musegadget.service",
+        "scope": "system",
+        "require_socket": "/run/musegadget/musegadget.sock"
+      },
+      {
+        "label": "Voice",
+        "unit": "lx04-muse-voice.service",
+        "scope": "system"
+      }
+    ]
+  },
+  "voice": {
+    "provider": "none",
+    "muse_run_group": "",
+    "thread_id": "",
+    "wake_enabled": true,
+    "wake_sensitivity": "default",
+    "mic_gain": 6.0,
+    "playback_gain": 2.6,
+    "voice_idle_timeout": 18,
+    "triggers": [
+      "问muse",
+      "让muse",
+      "叫muse",
+      "问缪斯",
+      "缪斯",
+      "慕斯"
+    ],
+    "kws_zh_extra": [],
+    "kws_en_extra": [],
+    "tts_enabled": true,
+    "tts_voice": "zh-CN-XiaoxiaoNeural",
+    "tts_rate": "+6%",
+    "thinking_tts_enabled": true,
+    "thinking_phrase": "嗯，让我想一下",
+    "max_tts_chars": 240,
+    "auto_return_sec": 18
+  }
+}

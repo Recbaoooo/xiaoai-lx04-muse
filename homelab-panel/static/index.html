@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=800, maximum-scale=1.0, user-scalable=no">
+<title>LX04 · Muse</title>
+<link rel="stylesheet" href="/static/style.css?v=13">
+</head>
+<body class="theme-light state-idle view-main mode-desk">
+<div class="screen" id="screen">
+  <div class="screen-bg-layer" id="screen-bg-layer"></div>
+  <div class="screen-bg-dim" id="screen-bg-dim"></div>
+
+  <!-- DESK MODE MAIN VIEW -->
+  <div class="main-area" id="view-main">
+    <div class="left-col">
+      <div class="clock-row">
+        <div class="clock" id="clock-time">--:--</div>
+        <div class="date-stack">
+          <div class="date-week" id="clock-week">星期-- --/--</div>
+          <div class="date-sub" id="clock-sub">北京</div>
+        </div>
+      </div>
+
+      <div class="card weather-card">
+        <div class="weather-left">
+          <div class="weather-icon" id="weather-icon"></div>
+          <div class="weather-temp" id="weather-temp">--°</div>
+          <div class="weather-cond" id="weather-cond">--</div>
+        </div>
+        <div class="weather-right">
+          <div class="weather-top-meta">
+            <span class="weather-hl" id="weather-hl">--° / --°</span>
+            <span class="aqi-badge aqi-good" id="weather-aqi">优</span>
+          </div>
+          <div class="weather-detail" id="weather-detail">加载天气数据…</div>
+        </div>
+      </div>
+
+      <div class="status-row">
+        <div class="card card-net">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <span class="dot dot-green" id="net-dot"></span>
+              <span class="card-title">网络</span>
+            </div>
+            <span class="badge" id="net-latency">--ms</span>
+          </div>
+          <div class="net-speed-row">
+            <span class="speed-item"><span class="speed-arrow">↓</span><span id="net-down">0</span><span class="speed-unit" id="net-down-unit">K/s</span></span>
+            <span class="speed-item"><span class="speed-arrow">↑</span><span id="net-up">0</span><span class="speed-unit" id="net-up-unit">K/s</span></span>
+          </div>
+          <div class="card-sub" id="net-sub">正在检测网络…</div>
+        </div>
+
+        <div class="card card-lab">
+          <div class="card-head">
+            <div class="card-title-wrap">
+              <span class="dot dot-teal"></span>
+              <span class="card-title">Homelab</span>
+            </div>
+          </div>
+          <div class="bar-group">
+            <div class="bar-item">
+              <div class="bar-label-row">
+                <span class="bar-name">CPU</span>
+                <span class="bar-val" id="lab-cpu-val">0%</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill bar-fill-cpu" id="lab-cpu-bar" style="width:0%"></div></div>
+            </div>
+            <div class="bar-item">
+              <div class="bar-label-row">
+                <span class="bar-name">内存</span>
+                <span class="bar-val" id="lab-mem-val">0%</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill bar-fill-mem" id="lab-mem-bar" style="width:0%"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="right-col">
+      <div class="mascot-stage" id="main-stage">
+        <img class="mascot-media mascot-img" id="main-img" src="/media/mascot/idle" alt="Muse">
+        <video class="mascot-media mascot-vid" id="main-vid" muted="muted" playsinline="playsinline" disableRemotePlayback="disableRemotePlayback" preload="auto"></video>
+      </div>
+      <div class="muse-pill" id="muse-pill">
+        <span class="dot dot-green" id="muse-dot"></span>
+        <span id="muse-status-text">Muse 在线 · 待机中</span>
+      </div>
+      <div class="remind-line" id="muse-remind">喊「嘿缪斯 / Hey Muse」</div>
+    </div>
+  </div>
+
+  <!-- LIVING ROOM FAR-FIELD HERO VIEW -->
+  <div class="living-area" id="view-living">
+    <div class="living-left">
+      <div class="living-eyebrow" id="living-eyebrow">--月--日 星期-- · --</div>
+      <div class="living-clock" id="living-clock">--:--</div>
+      <div class="living-weather">
+        <div class="living-w-icon" id="living-w-icon"></div>
+        <div class="living-w-temp" id="living-w-temp">--°</div>
+        <div class="living-w-meta">
+          <div class="living-w-top">
+            <span class="living-w-cond" id="living-w-cond">--</span>
+            <span class="living-aqi aqi-good" id="living-aqi">优</span>
+          </div>
+          <div class="living-w-hl" id="living-w-hl">--° / --°</div>
+        </div>
+      </div>
+      <div class="living-corner-net" id="living-corner-net">
+        <span class="dot dot-green" id="living-net-dot"></span>
+        <span id="living-net-text">--ms · ↓0K ↑0K · CPU 0%</span>
+      </div>
+    </div>
+
+    <div class="living-right">
+      <div class="mascot-stage living-stage" id="living-stage">
+        <img class="mascot-media mascot-img" id="living-img" src="/media/mascot/idle" alt="Muse">
+        <video class="mascot-media mascot-vid" id="living-vid" muted="muted" playsinline="playsinline" disableRemotePlayback="disableRemotePlayback" preload="auto"></video>
+      </div>
+      <div class="living-status-pill">
+        <span class="dot dot-green" id="living-muse-dot"></span>
+        <span id="living-muse-text">Muse 在线</span>
+      </div>
+      <div class="living-quick-bar">
+        <button class="l-pill-btn" type="button" id="l-btn-desk">桌搭</button>
+        <button class="l-pill-btn l-pill-primary" type="button" id="l-btn-voice">Muse</button>
+        <button class="l-pill-btn" type="button" id="l-btn-theme">夜间</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CUSTOM LAYOUT VIEW (12x6 grid JSON renderer) -->
+  <div class="custom-area" id="view-custom"></div>
+
+  <!-- VOICE / MUSE OVERLAY VIEW -->
+  <div class="overlay-area" id="view-voice">
+    <div class="voice-left">
+      <div class="mascot-stage voice-stage" id="voice-stage">
+        <img class="mascot-media mascot-img" id="voice-img" src="/media/mascot/idle" alt="Muse">
+        <video class="mascot-media mascot-vid" id="voice-vid" muted="muted" playsinline="playsinline" disableRemotePlayback="disableRemotePlayback" preload="auto"></video>
+      </div>
+      <div class="voice-state-pill" id="voice-state-pill">Muse · 待机</div>
+    </div>
+    <div class="card voice-card">
+      <div class="voice-card-head">
+        <span class="wave-bars" id="wave-bars">
+          <span></span><span></span><span></span><span></span><span></span>
+        </span>
+        <span class="voice-head-title" id="voice-head-title">想问 Muse 什么？</span>
+      </div>
+      <div class="voice-prompt" id="voice-prompt">直接说「嘿缪斯 / Hey Muse」开启实时语音</div>
+      <div class="voice-reply" id="voice-reply">已就绪。</div>
+      <div class="quick-asks" id="quick-asks">
+        <button class="chip-btn chip-live" type="button" id="btn-voice-live">🎙 立即对话</button>
+        <button class="chip-btn" type="button" data-ask="用一句话跟我打个招呼吧">打个招呼</button>
+        <button class="chip-btn" type="button" id="chip-dress-advice" data-ask="帮我总结今天穿衣建议，一句话">穿衣建议</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- DETAILS VIEW -->
+  <div class="details-area" id="view-details">
+    <div class="details-grid">
+      <div class="card detail-card">
+        <div class="detail-title">Homelab 服务</div>
+        <div class="svc-list" id="svc-list">
+          <div class="svc-item"><span class="dot dot-green"></span><span>加载中…</span></div>
+        </div>
+        <div class="detail-kv" id="lab-mem-detail">内存：-- / --</div>
+        <div class="detail-kv" id="voice-bridge-detail">实时语音：检测中…</div>
+      </div>
+
+      <div class="card detail-card">
+        <div class="detail-title" id="rt-detail-title">路由器</div>
+        <div class="detail-kv" id="rt-wan">WAN：--</div>
+        <div class="detail-kv" id="rt-uptime">在线时长：--</div>
+        <div class="detail-kv" id="rt-load">负载 / 内存：--</div>
+        <div class="detail-kv" id="rt-dev">活跃设备：-- 台</div>
+      </div>
+    </div>
+
+    <div class="details-controls">
+      <div class="ctrl-group">
+        <span class="ctrl-label">模式 / 主题</span>
+        <button class="ctrl-btn" type="button" id="btn-mode-desk">桌搭</button>
+        <button class="ctrl-btn" type="button" id="btn-mode-living">客厅</button>
+        <button class="ctrl-btn" type="button" id="btn-mode-custom">自定义</button>
+        <button class="ctrl-btn" type="button" id="btn-theme-auto">自动</button>
+        <button class="ctrl-btn" type="button" id="btn-theme-light">浅色</button>
+        <button class="ctrl-btn" type="button" id="btn-theme-dark">深色</button>
+      </div>
+      <div class="ctrl-group">
+        <span class="ctrl-label">动效预览</span>
+        <button class="ctrl-btn" type="button" data-preview="idle">待机</button>
+        <button class="ctrl-btn" type="button" data-preview="listening">光球</button>
+        <button class="ctrl-btn" type="button" data-preview="thinking">敲电脑</button>
+        <button class="ctrl-btn" type="button" data-preview="done">星星</button>
+      </div>
+      <div class="ctrl-group">
+        <span class="ctrl-label">系统入口</span>
+        <button class="ctrl-btn" type="button" id="btn-sys-mihome">米家</button>
+        <button class="ctrl-btn" type="button" id="btn-sys-settings">系统设置</button>
+        <button class="ctrl-btn" type="button" id="btn-sys-clock">原厂时钟</button>
+        <button class="ctrl-btn" type="button" id="btn-sys-stock">原厂桌面</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- BOTTOM TOUCH BAR (dynamically rendered for custom layouts) -->
+  <div class="bar" id="bottom-bar"></div>
+</div>
+
+<script src="/static/app.js?v=16"></script>
+</body>
+</html>

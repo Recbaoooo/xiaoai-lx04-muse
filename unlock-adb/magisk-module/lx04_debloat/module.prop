@@ -1,0 +1,6 @@
+id=lx04_debloat
+name=LX04 Systemless Debloat
+version=v1.0
+versionCode=1
+author=local
+description=Systemlessly masks persistent MicoVoip and MicoRomUpdate to free RAM and block OTA updates.

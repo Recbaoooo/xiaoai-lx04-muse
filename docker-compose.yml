@@ -1,0 +1,12 @@
+services:
+  xiaoai-lx04-muse:
+    build: .
+    container_name: xiaoai-lx04-muse
+    restart: unless-stopped
+    ports:
+      - "8088:8088"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - TZ=Asia/Shanghai
+      - LX04_DATA_DIR=/app/data
