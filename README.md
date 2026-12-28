@@ -47,6 +47,16 @@ xiaoai-lx04-muse/
 
 ---
 
+## 🤖 使用 AI Agent 一键部署（推荐）
+
+本仓库内置专为 AI Agent 编写的部署与安全规范文档 [AGENTS.md](AGENTS.md)（以及 Claude Code 入口 [CLAUDE.md](CLAUDE.md)）。用 **Claude Code / Antigravity / Codex / Cursor / Gemini CLI** 打开仓库目录后，直接发送：
+
+> 请阅读 `AGENTS.md`，先问我必要的部署参数，再一步步帮我把 xiaoai-lx04-muse 部署到我的环境和 LX04 音箱上。
+
+Agent 会自动区分「可自动执行的命令」与「需要你动手的物理步骤（按住音量+插 USB 等）」，并强制执行刷前 5 项安全校验。
+
+---
+
 ## 快速开始（3 步闭环）
 
 ### 第 1 步：获取 LX04 Root ADB 与精简防 OTA
@@ -112,7 +122,7 @@ docker compose up -d
   - **`PATCH`（`0.1.x`）**：Bug 修复、安全加固、文档完善、音频 DSP 或 UI 微调（完全向后兼容 `data/config.json` 与现有 APK）。
   - **`MINOR`（`0.x.0`）**：新增小组件、后台新功能、脚本扩展、或新增 APK / API 能力（配置字段自动向后兼容迁移）。
   - **`MAJOR`（`1.0.0` 及以后）**：经多设备长期验证稳定后升为 `v1.0.0`；此后仅在破坏性协议/配置架构变更时递增主版本号。
-- **发版同步约定**：每次发版同步更新 `VERSION`、`CHANGELOG.md`、`homelab-panel/server.py`、`homelab-panel/admin-web/package.json` 与 `lx04-shell/AndroidManifest.xml`（`versionName` 与 Git Tag 一致，Android `versionCode` 严格单调递增，当前为 `6`）。
+- **发版同步约定**：每次发版同步更新 `VERSION`、`CHANGELOG.md`、`homelab-panel/server.py`、`homelab-panel/admin-web/package.json`；当 `lx04-shell/` 有改动时同步更新 `AndroidManifest.xml`（`versionName` 与 Tag 一致，`versionCode` 严格单调递增，当前为 `6`）。
 
 ---
 

@@ -3,6 +3,13 @@
 All notable changes to **xiaoai-lx04-muse** are documented in this file.
 Versioning follows **Semantic Versioning (`vMAJOR.MINOR.PATCH`)** — see the rules in [README.md](README.md#版本号规范versioning-rules).
 
+## [0.1.1] - 2026-12-28
+
+### Added
+- `AGENTS.md` and `CLAUDE.md` dedicated deployment & engineering guide for AI agents (Claude Code, Antigravity, Codex, Cursor, Gemini CLI).
+- README quick-start section with copy-paste prompt for AI-agent-assisted deployment.
+- Note: No APK source changes in this release; `lx04-panel-v0.1.0.apk` remains current.
+
 ## [0.1.0] - 2026-12-28
 
 Initial public early release.

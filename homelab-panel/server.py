@@ -502,7 +502,7 @@ _config = _load_config()
 _hist_lock = threading.Lock()
 _history = _load_history()
 
-app = FastAPI(title="XiaoAI LX04 Muse Panel", version="0.1.0")
+app = FastAPI(title="XiaoAI LX04 Muse Panel", version="0.1.1")
 collector = MetricsCollector(
     city=str(_config["weather"]["city"]),
     lat=float(_config["weather"]["lat"]),
