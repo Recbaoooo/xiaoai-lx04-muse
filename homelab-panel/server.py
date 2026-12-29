@@ -1826,15 +1826,41 @@ async def play_briefing(request: Request) -> JSONResponse:
     return JSONResponse(res, status_code=200 if res.get("ok") else 404)
 
 
+_GADGET_TOKEN_FILE = Path(
+    os.environ.get("LX04_GADGET_TOKEN_FILE", "/etc/musegadget/lx04-gadget.token")
+)
+
+
+def _load_gadget_token() -> str:
+    env_tok = os.environ.get("LX04_GADGET_TOKEN", "").strip()
+    if env_tok:
+        return env_tok
+    try:
+        if _GADGET_TOKEN_FILE.is_file():
+            return _GADGET_TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    return ""
+
+
 def _require_loopback(request: Request) -> None:
     client_host = request.client.host if request.client else ""
     if client_host not in ("127.0.0.1", "::1", "testclient"):
         raise HTTPException(status_code=403, detail="loopback only")
 
 
+def _require_gadget_auth(request: Request) -> None:
+    _require_loopback(request)
+    expected = _load_gadget_token()
+    if expected:
+        provided = request.headers.get("x-lx04-gadget-token", "")
+        if not hmac.compare_digest(provided, expected):
+            raise HTTPException(status_code=403, detail="invalid gadget token")
+
+
 @app.post("/api/gadget/briefing")
 async def gadget_briefing(request: Request) -> JSONResponse:
-    _require_loopback(request)
+    _require_gadget_auth(request)
     body = await request.json()
     action = str(body.get("action") or "").strip().lower()
     if action == "save":
@@ -1869,7 +1895,7 @@ async def gadget_briefing(request: Request) -> JSONResponse:
 
 @app.post("/api/gadget/panel")
 async def gadget_panel(request: Request) -> JSONResponse:
-    _require_loopback(request)
+    _require_gadget_auth(request)
     body = await request.json()
     action = str(body.get("action") or "").strip().lower()
     val = str(body.get("value") or "").strip()

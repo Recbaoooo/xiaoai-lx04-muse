@@ -77,12 +77,72 @@ LX04 (:bridge) ── ws://<SERVER_IP>:8088/ws/voice ──► lx04-panel.servic
 ```bash
 sudo install -d -m 0755 /opt/musegadget/bin /etc/musegadget/commands.d
 sudo install -m 0755 -o root -g root homelab-panel/muse-commands/lx04-cmd /opt/musegadget/bin/lx04-cmd
+sudo install -m 0755 -o root -g root homelab-panel/muse-commands/musegadget-restricted.py /opt/musegadget/bin/musegadget-restricted.py
 sudo install -m 0644 -o root -g root homelab-panel/muse-commands/lx04.briefing.json /etc/musegadget/commands.d/lx04.briefing.json
 sudo install -m 0644 -o root -g root homelab-panel/muse-commands/lx04.panel.json /etc/musegadget/commands.d/lx04.panel.json
 sudo systemctl restart musegadget.service
 ```
 
-### 2. 让现有定时晨报/晚报「静默缓存 + 呼叫点播」
+### 2. 安全收紧（推荐）：禁用内置通用 Shell / 文件命令并加固服务
+
+`musegadget` 默认会向云端注册 `system.run`、`file.read`、`file.write` 和 `device.health`。如果你只希望 Muse 调用白名单音箱命令（`lx04.briefing` / `lx04.panel`），可使用仓库提供的受限启动器（**不修改** Meta SDK 包内文件，升级 SDK 也不受影响）：
+
+1. **生成回环共享令牌**（可选但推荐，`/api/gadget/*` 将要求 `X-LX04-Gadget-Token` 恒定时间校验）：
+   ```bash
+   sudo python3 -c 'import secrets, pathlib; pathlib.Path("/etc/musegadget/lx04-gadget.token").write_text(secrets.token_hex(32) + "\n")'
+   sudo chown <panel-user>:<muse-group> /etc/musegadget/lx04-gadget.token
+   sudo chmod 0640 /etc/musegadget/lx04-gadget.token
+   ```
+   *(若无需修改，也可改为通过环境变量 `LX04_GADGET_TOKEN` 或 `LX04_GADGET_TOKEN_FILE` 指定。)*
+
+2. **为 `musegadget.service` 添加 drop-in 覆盖**（`/etc/systemd/system/musegadget.service.d/10-lx04-restrict.conf`）：
+   ```ini
+   [Service]
+   ExecStart=
+   ExecStart=/opt/musegadget/venv/bin/python /opt/musegadget/bin/musegadget-restricted.py
+   Environment=MUSEGADGET_ALLOW_BUILTINS=
+   ProtectSystem=strict
+   ReadWritePaths=/var/lib/musegadget /run/musegadget
+   InaccessiblePaths=/root
+   PrivateTmp=yes
+   ProtectKernelTunables=yes
+   ProtectKernelModules=yes
+   ProtectControlGroups=yes
+   RestrictSUIDSGID=yes
+   LockPersonality=yes
+   CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_CHOWN CAP_DAC_READ_SEARCH CAP_KILL
+   ```
+   *(如需额外隔离面板宿主用户的家目录，可按需在 `InaccessiblePaths=` 中加上对应路径；**不要**直接设 `ProtectHome=yes`，以免 `<muse-user>` 的家目录作为 `cwd` 无法访问。)*
+
+3. **为 `lx04-muse-voice.service` 添加 drop-in 加固**（`/etc/systemd/system/lx04-muse-voice.service.d/10-hardening.conf`）：
+   ```ini
+   [Service]
+   NoNewPrivileges=yes
+   PrivateTmp=yes
+   ProtectSystem=strict
+   ReadOnlyPaths=/opt/musegadget /var/lib/musegadget
+   ProtectHome=yes
+   ProtectKernelTunables=yes
+   ProtectKernelModules=yes
+   ProtectControlGroups=yes
+   RestrictSUIDSGID=yes
+   LockPersonality=yes
+   CapabilityBoundingSet=
+   AmbientCapabilities=
+   ```
+
+4. **收紧账户与本地数据目录**：
+   ```bash
+   sudo usermod -s /usr/sbin/nologin <muse-user>
+   chmod 0750 data
+   sudo systemctl daemon-reload
+   sudo systemctl restart musegadget.service lx04-muse-voice.service
+   systemctl --user restart lx04-panel.service
+   ```
+
+如需临时恢复某个内置命令，只需在 `MUSEGADGET_ALLOW_BUILTINS=` 中填入逗号分隔的命令名（如 `device.health`）并重启 `musegadget.service`；彻底回滚则删除 `10-lx04-restrict.conf` 后 `daemon-reload` 并重启。
+
+### 3. 让现有定时晨报/晚报「静默缓存 + 呼叫点播」
 
 在你现有的 Muse 定时晨报 / 晚报任务提示词末尾追加一句话：
 
