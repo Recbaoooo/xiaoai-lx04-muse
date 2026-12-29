@@ -211,7 +211,7 @@ def _sanitize_background(raw_bg: Any) -> dict[str, Any]:
         gradient = "aurora"
     image = str(raw_bg.get("image") or "").strip()
     if image:
-        if not image.startswith("/static/assets/backgrounds/") or ".." in image or "\\" in image:
+        if not re.fullmatch(r"/(?:static/assets|media)/backgrounds/[A-Za-z0-9._-]+", image) or ".." in image:
             image = ""
     try:
         dim = round(max(0.0, min(0.75, float(raw_bg.get("dim", 0.25)))), 2)

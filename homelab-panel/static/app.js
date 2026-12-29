@@ -57,7 +57,9 @@
     mic: '<svg class="ui-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"></rect><path d="M5.5 10.5a6.5 6.5 0 0 0 13 0M12 17v4M8.5 21h7"></path></svg>',
     stop: '<svg class="ui-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2.5"></rect></svg>',
     lock: '<svg class="ui-ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V7.5a4 4 0 0 1 8 0V11"></path></svg>',
-    unlock: '<svg class="ui-ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V7.5a4 4 0 0 1 7.6-1.5"></path></svg>'
+    unlock: '<svg class="ui-ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V7.5a4 4 0 0 1 7.6-1.5"></path></svg>',
+    sun: '<svg class="ui-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>',
+    moon: '<svg class="ui-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5 6.5 6.5 0 0 0 20.5 14.5z"></path></svg>'
   };
 
   function loadAuraPrefs() {
@@ -542,7 +544,10 @@
       currentThemeEff = effective;
       var tLabel = (effective === "dark") ? "日间" : "夜间";
       var lTheme = el("l-btn-theme");
-      if (lTheme) setText(lTheme, tLabel);
+      if (lTheme) {
+        lTheme.innerHTML = (effective === "dark") ? UI_ICONS.sun : UI_ICONS.moon;
+        lTheme.setAttribute("aria-label", tLabel);
+      }
       applyBodyClasses();
       renderBottomBar();
       applyMascotImages(activeIdleUrl(), currentMascotName);
@@ -1253,10 +1258,6 @@
     // Clock & Date (Desk + Living)
     if (d.city && d.city !== currentCity) {
       currentCity = d.city;
-      var dressChip = el("chip-dress-advice");
-      if (dressChip) {
-        dressChip.setAttribute("data-ask", "帮我总结今天" + currentCity + "穿衣建议，一句话");
-      }
     }
     setClockNodes(el("clock-time"), d.time);
     setClockNodes(el("living-clock"), d.time);

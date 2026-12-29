@@ -177,6 +177,20 @@ def test_bridge_and_restricted_runner_ast() -> None:
     print("[OK] Pcm16To24 cleanup & musegadget-restricted.py AST checks")
 
 
+def test_background_image_sanitization() -> None:
+    ok_static = server._sanitize_background({"type": "image", "image": "/static/assets/backgrounds/bg_01.jpg"})
+    ok_media = server._sanitize_background({"type": "image", "image": "/media/backgrounds/bg_01.jpg"})
+    bad_quote = server._sanitize_background({"type": "image", "image": "/media/backgrounds/x');alert(1)//"})
+    bad_trav = server._sanitize_background({"type": "image", "image": "/media/backgrounds/../secret.jpg"})
+    bad_ext = server._sanitize_background({"type": "image", "image": "https://evil.tld/x.jpg"})
+    assert ok_static["image"] == "/static/assets/backgrounds/bg_01.jpg"
+    assert ok_media["image"] == "/media/backgrounds/bg_01.jpg"
+    assert bad_quote["image"] == ""
+    assert bad_trav["image"] == ""
+    assert bad_ext["image"] == ""
+    print("[OK] _sanitize_background strict allowlist & quote injection block")
+
+
 def main() -> int:
     snap = _snapshot_globals()
     client = TestClient(server.app)
@@ -188,6 +202,7 @@ def main() -> int:
             test_replay_fallback_and_empty(client, tmp)
             test_dashboard_security_status(client)
             test_bridge_and_restricted_runner_ast()
+            test_background_image_sanitization()
     finally:
         _restore_globals(snap)
     print("ALL_V020_REGRESSIONS_PASSED")
