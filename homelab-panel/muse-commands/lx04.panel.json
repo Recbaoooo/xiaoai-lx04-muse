@@ -1,0 +1,17 @@
+{
+  "description": "Control the LX04 smart speaker display mode, theme, reminder text, audio playback stop, screen reload, or read live Homelab/speaker status.",
+  "exec": ["/opt/musegadget/bin/lx04-cmd", "panel"],
+  "required": {
+    "action": {
+      "type": "string",
+      "description": "One of: mode_desk, mode_living, mode_custom, next_preset, theme_dark, theme_light, theme_auto, stop_audio, reload, set_reminder, status."
+    }
+  },
+  "optional": {
+    "value": {
+      "type": "string",
+      "description": "Text value when action is set_reminder (max 120 chars)."
+    }
+  },
+  "timeout_ms": 10000
+}

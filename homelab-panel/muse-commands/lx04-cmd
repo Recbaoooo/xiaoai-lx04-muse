@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Drop-in command bridge invoked by musegadget for LX04 speaker control."""
+
+from __future__ import annotations
+
+import json
+import sys
+import urllib.error
+import urllib.request
+
+PANEL_API = "http://127.0.0.1:8088"
+ALLOWED_SUBCMDS = ("briefing", "panel")
+
+
+def main() -> int:
+    if len(sys.argv) < 2 or sys.argv[1] not in ALLOWED_SUBCMDS:
+        sys.stdout.write(json.dumps({"ok": False, "error": "invalid subcommand"}, ensure_ascii=False))
+        return 1
+    subcmd = sys.argv[1]
+    raw = sys.stdin.read().strip()
+    if raw:
+        try:
+            payload = json.loads(raw)
+        except Exception:
+            sys.stdout.write(json.dumps({"ok": False, "error": "invalid json stdin"}, ensure_ascii=False))
+            return 1
+    else:
+        payload = {}
+
+    url = f"{PANEL_API}/api/gadget/{subcmd}"
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15.0) as resp:
+            out = resp.read().decode("utf-8", errors="replace")
+            sys.stdout.write(out)
+            return 0
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        sys.stdout.write(err_body or json.dumps({"ok": False, "error": f"HTTP {exc.code}"}, ensure_ascii=False))
+        return 1
+    except Exception as exc:
+        sys.stdout.write(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

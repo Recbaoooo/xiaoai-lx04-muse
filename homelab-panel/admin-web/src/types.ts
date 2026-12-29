@@ -57,7 +57,8 @@ export type BottomBarItemId =
   | 'voice_live'
   | 'mode'
   | 'settings'
-  | 'clock';
+  | 'clock'
+  | 'briefing';
 
 export interface LayoutPreset {
   id: string;

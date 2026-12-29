@@ -24,9 +24,14 @@ export function VoiceTab({ dashboard, config, onUpdateVoice, onToast }: VoiceTab
   const [newKwPinyin, setNewKwPinyin] = useState('');
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewPlaying, setPreviewPlaying] = useState(false);
+  const [briefings, setBriefings] = useState<Record<string, { title?: string; saved_at_str?: string; audio_ready?: boolean; audio_source?: string }>>({});
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
+    fetch('/api/briefings')
+      .then((r) => r.json())
+      .then((d) => { if (d?.ok && d.items) setBriefings(d.items); })
+      .catch(() => {});
     return () => {
       if (audioRef.current) {
         audioRef.current.pause();
@@ -527,6 +532,55 @@ export function VoiceTab({ dashboard, config, onUpdateVoice, onToast }: VoiceTab
           </div>
         </section>
       </div>
+
+      {/* Cached Briefings Card */}
+      <section className="content-card">
+        <div className="card-head">
+          <div className="card-title-group">
+            <span className="card-icon">
+              <MessageCircle size={16} />
+            </span>
+            <div>
+              <h2 className="card-title">晨报 / 晚报缓存与按需点播</h2>
+              <div className="card-sub">Muse 调用 lx04.briefing 静默缓存，呼叫音箱「念一下今早的晨报」秒开播放（优先 Muse 原声）</div>
+            </div>
+          </div>
+        </div>
+        <div className="tile-grid-2">
+          {(['morning', 'evening'] as const).map((slot) => {
+            const item = briefings[slot];
+            const label = slot === 'morning' ? '晨报 (morning)' : '晚报 (evening)';
+            return (
+              <div key={slot} className="solid-tile" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+                <div>
+                  <div className="control-label" style={{ fontSize: '13.5px' }}>{item?.title || label}</div>
+                  <div className="control-desc">
+                    {item ? `已缓存 · ${item.saved_at_str || '--'} · ${item.audio_source === 'muse_tts' ? 'Muse 原声' : item.audio_ready ? 'TTS 音频' : '合成中'}` : '尚未收到推送'}
+                  </div>
+                </div>
+                <GlassButton
+                  variant="glass"
+                  size="sm"
+                  disabled={!item}
+                  onClick={() => {
+                    fetch('/api/briefing/play', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ slot }),
+                    })
+                      .then((r) => r.json())
+                      .then((d) => onToast(d?.ok ? `已在音箱播报${label}` : '播报失败', Boolean(d?.ok)))
+                      .catch(() => onToast('请求失败', false));
+                  }}
+                  icon={<Play size={13} />}
+                >
+                  播报
+                </GlassButton>
+              </div>
+            );
+          })}
+        </div>
+      </section>
     </>
   );
 }

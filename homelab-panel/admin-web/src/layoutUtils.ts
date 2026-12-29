@@ -17,6 +17,7 @@ export const BOTTOM_BAR_CATALOG: BottomBarItemMeta[] = [
   { id: 'mode', label: '模式切换', previewLabel: '桌搭' },
   { id: 'settings', label: '系统设置', previewLabel: '设置' },
   { id: 'clock', label: '原厂时钟', previewLabel: '时钟' },
+  { id: 'briefing', label: '播报晨报', previewLabel: '晨报', primary: true },
 ];
 
 export const BOTTOM_BAR_META_MAP: Record<BottomBarItemId, BottomBarItemMeta> = BOTTOM_BAR_CATALOG.reduce(

@@ -19,6 +19,7 @@ Uses register_device=False and refuses all device commands.
 from __future__ import annotations
 
 import asyncio
+import base64
 import ctypes
 import json
 import logging
@@ -36,7 +37,9 @@ from collections import deque
 from typing import Any
 
 from musegadget import __version__, config, identity, muse_api, server_hosts, tls
-from musegadget.link_client import DeviceDescription, LinkSession
+from musegadget.link_client import DeviceDescription, HttpStreamError, LinkSession
+from musegadget.muse_turn import MuseTurn, Reply
+from musegadget.service import acknowledgement
 from musegadget.voice_call import (
     FRAME_BYTES,
     ResponseDone,
@@ -53,6 +56,10 @@ from musegadget.wakeword import WakeWordDetector
 
 LISTEN_HOST = "127.0.0.1"
 LISTEN_PORT = 18089
+INTERNAL_HTTP_HOST = "127.0.0.1"
+INTERNAL_HTTP_PORT = 18091
+MAX_INTERNAL_BODY_BYTES = 256 * 1024
+MAX_TTS_MP3_BYTES = 10 * 1024 * 1024
 PANEL_API = "http://127.0.0.1:8088"
 APP_ID = "hatch-web"
 DEFAULT_THREAD_ID = os.environ.get("MUSE_DEFAULT_THREAD_ID", "").strip()
@@ -926,10 +933,314 @@ class BridgeServer:
             except Exception:
                 pass
 
+    async def _open_link_session(
+        self,
+        pairing: dict[str, Any],
+        wake_if_suspended: bool = True,
+    ) -> tuple[LinkSession, asyncio.Event, asyncio.Task, str]:
+        ident = identity.load_or_create()
+        node_id = ident.paired_node_id(pairing)
+        if node_id is None:
+            raise ConnectionError("no node id")
+        owner = config.pairing_owner(pairing)
+        used_cache = self._vm_cache is not None
+        session: LinkSession | None = None
+        session_stop = asyncio.Event()
+        connection: asyncio.Task | None = None
+        for attempt in range(2):
+            vm = await self._get_vm_info(pairing, force_refresh=(attempt > 0))
+            vm_state = str(vm.get("vm_state") or vm.get("state") or "").upper()
+            if wake_if_suspended and vm_state == "SUSPENDED":
+                log.info("VM suspended; waking vm_id=%s", muse_api.vm_session_id(vm))
+                await asyncio.to_thread(
+                    muse_api.wake_vm,
+                    pairing["access_token"],
+                    muse_api.vm_session_id(vm),
+                    muse_api.api_root(pairing.get("api_url_v2", "")),
+                )
+                await asyncio.sleep(1.5)
+                vm = await self._get_vm_info(pairing, force_refresh=True)
+            session = LinkSession(
+                noise_host=server_hosts.noise_host(pairing.get("noise_host")),
+                vm_id=muse_api.vm_session_id(vm),
+                vm_auth_token=vm["vm_auth_token"],
+                app_id=APP_ID,
+                register_device=False,
+                device=DeviceDescription(node_id, "Muse voice", __version__, {}),
+                run_command=lambda *unused: {"ok": False, "error": "unsupported command"},
+                owner_guard=lambda: config.pairing_is(owner),
+            )
+            connection = asyncio.create_task(session.run(session_stop))
+            try:
+                await session.wait_transport_ready(TRANSPORT_READY_TIMEOUT_S)
+                return session, session_stop, connection, node_id
+            except Exception:
+                session_stop.set()
+                try:
+                    await asyncio.wait_for(connection, 2.0)
+                except Exception:
+                    connection.cancel()
+                    await asyncio.gather(connection, return_exceptions=True)
+                connection = None
+                session_stop = asyncio.Event()
+                if attempt == 0 and used_cache:
+                    self._vm_cache = None
+                    continue
+                raise
+        raise ConnectionError("session init failed")
+
+    async def _stream_tts_bytes(self, session: LinkSession, message_id: str, timeout_s: float = 35.0) -> bytes:
+        buf = bytearray()
+
+        async def _pull() -> bytes:
+            async for chunk in session.stream_tts(message_id):
+                if len(buf) + len(chunk) > MAX_TTS_MP3_BYTES:
+                    raise ValueError("TTS MP3 exceeds limit")
+                buf.extend(chunk)
+            return bytes(buf)
+
+        return await asyncio.wait_for(_pull(), timeout=timeout_s)
+
+    async def _ask_and_stream_tts(
+        self,
+        text: str,
+        session_id: str | None = None,
+        output_modality: str = "voice",
+        device: str | None = None,
+        want_audio: bool = True,
+        wait_s: float = 55.0,
+    ) -> dict[str, Any]:
+        tls.client_context()
+        state, pairing = config.pairing_state()
+        if state not in (config.VALID, config.INVALID) or not pairing or not pairing.get("access_token"):
+            return {"ok": False, "error": "not_paired"}
+        if output_modality not in ("voice", "text"):
+            output_modality = "voice"
+        tid = None
+        if session_id:
+            try:
+                tid = str(uuid.UUID(str(session_id)))
+            except Exception:
+                tid = None
+        if not tid:
+            tid = str(self._cfg.get("thread_id") or DEFAULT_THREAD_ID or uuid.uuid4())
+
+        session, session_stop, connection, _ = await self._open_link_session(pairing, wake_if_suspended=True)
+        follower: asyncio.Task | None = None
+        try:
+            turn = MuseTurn(tid)
+            opened = asyncio.Event()
+            changed = asyncio.Event()
+
+            async def _follow() -> None:
+                async for ev in session.subscribe_chat(tid, opened=opened):
+                    events = turn.feed(ev)
+                    if events:
+                        changed.set()
+
+            follower = asyncio.create_task(_follow())
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + wait_s
+            fresh = False
+
+            wait_open = asyncio.create_task(opened.wait())
+            done, pending = await asyncio.wait({wait_open, follower}, timeout=min(12.0, wait_s), return_when=asyncio.FIRST_COMPLETED)
+            for p in pending:
+                if p is wait_open:
+                    p.cancel()
+            if not opened.is_set():
+                if follower.done() and not follower.cancelled():
+                    exc = follower.exception()
+                    if isinstance(exc, HttpStreamError) and exc.status == 404:
+                        fresh = True
+                        follower = None
+                    else:
+                        return {"ok": False, "error": f"subscribe_failed:{type(exc).__name__ if exc else 'closed'}"}
+                else:
+                    return {"ok": False, "error": "subscribe_timeout"}
+
+            resp = await asyncio.wait_for(
+                session.send_chat(text, session_id=tid, output_modality=output_modality, device=device),
+                timeout=max(5.0, deadline - loop.time()),
+            )
+            if not resp.get("ok"):
+                return {"ok": False, "error": str(resp.get("error") or "send_chat_failed")}
+            try:
+                turn.acknowledge(acknowledgement(resp), follow_up=fresh)
+            except ValueError as exc:
+                return {"ok": False, "error": str(exc)}
+
+            if fresh:
+                opened = asyncio.Event()
+                follower = asyncio.create_task(_follow())
+
+            while True:
+                now = time.monotonic()
+                replies = [r for r in turn.replies.values() if isinstance(r, Reply) and r.text.strip()]
+                if turn.settled(now) or (replies and turn.complete(now)):
+                    break
+                rem = deadline - loop.time()
+                if rem <= 0 or (follower is not None and follower.done()):
+                    break
+                changed.clear()
+                wait_ev = asyncio.create_task(changed.wait())
+                wset = {wait_ev} if follower is None else {wait_ev, follower}
+                await asyncio.wait(wset, timeout=min(rem, 0.5), return_when=asyncio.FIRST_COMPLETED)
+                if not wait_ev.done():
+                    wait_ev.cancel()
+
+            replies = [r for r in turn.replies.values() if isinstance(r, Reply) and r.text.strip()]
+            reply_text = "\n\n".join(r.text.strip() for r in replies)
+            msg_id = replies[-1].message_id if replies else ""
+            if not reply_text:
+                return {"ok": False, "error": "empty_reply", "message_id": msg_id}
+
+            audio_b64 = ""
+            audio_source = ""
+            tts_err = ""
+            if want_audio and msg_id and output_modality == "voice":
+                try:
+                    mp3 = await self._stream_tts_bytes(session, msg_id, timeout_s=35.0)
+                    if mp3:
+                        audio_b64 = base64.b64encode(mp3).decode("ascii")
+                        audio_source = "muse_tts"
+                        log.info("stream_tts succeeded: message_id=%s bytes=%d", msg_id, len(mp3))
+                except Exception as exc:
+                    tts_err = f"{type(exc).__name__}"
+                    log.warning("stream_tts fallback needed (message_id=%s err=%s)", msg_id, tts_err)
+
+            out: dict[str, Any] = {
+                "ok": True,
+                "reply": reply_text,
+                "message_id": msg_id,
+                "audio_b64": audio_b64,
+                "audio_source": audio_source,
+            }
+            if tts_err:
+                out["tts_error"] = tts_err
+            return out
+        finally:
+            if follower is not None and not follower.done():
+                follower.cancel()
+                await asyncio.gather(follower, return_exceptions=True)
+            session_stop.set()
+            try:
+                await asyncio.wait_for(connection, 3.0)
+            except Exception:
+                connection.cancel()
+                await asyncio.gather(connection, return_exceptions=True)
+
+    async def _fetch_tts_by_message_id(self, message_id: str) -> dict[str, Any]:
+        tls.client_context()
+        state, pairing = config.pairing_state()
+        if state not in (config.VALID, config.INVALID) or not pairing or not pairing.get("access_token"):
+            return {"ok": False, "error": "not_paired"}
+        mid = str(message_id or "").strip()
+        if not mid or len(mid) > 128:
+            return {"ok": False, "error": "invalid_message_id"}
+        session, session_stop, connection, _ = await self._open_link_session(pairing, wake_if_suspended=True)
+        try:
+            mp3 = await self._stream_tts_bytes(session, mid, timeout_s=30.0)
+            if not mp3:
+                return {"ok": False, "error": "empty_audio"}
+            log.info("tts_message succeeded: message_id=%s bytes=%d", mid, len(mp3))
+            return {"ok": True, "audio_b64": base64.b64encode(mp3).decode("ascii"), "audio_source": "muse_tts"}
+        except Exception as exc:
+            log.warning("tts_message failed (message_id=%s err=%s)", mid, type(exc).__name__)
+            return {"ok": False, "error": f"{type(exc).__name__}"}
+        finally:
+            session_stop.set()
+            try:
+                await asyncio.wait_for(connection, 3.0)
+            except Exception:
+                connection.cancel()
+                await asyncio.gather(connection, return_exceptions=True)
+
+    async def _handle_internal_http(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        async def _send_json(status: int, reason: str, obj: dict[str, Any]) -> None:
+            raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            hdr = (
+                f"HTTP/1.1 {status} {reason}\r\n"
+                f"Content-Type: application/json; charset=utf-8\r\n"
+                f"Content-Length: {len(raw)}\r\n"
+                f"Connection: close\r\n\r\n"
+            ).encode("ascii")
+            writer.write(hdr + raw)
+            await writer.drain()
+
+        try:
+            req_line = await asyncio.wait_for(reader.readline(), timeout=5.0)
+            if not req_line:
+                return
+            parts = req_line.decode("latin-1", errors="ignore").strip().split()
+            if len(parts) < 2:
+                await _send_json(400, "Bad Request", {"ok": False, "error": "bad_request"})
+                return
+            method, path = parts[0].upper(), parts[1].split("?", 1)[0]
+            content_len = 0
+            while True:
+                hline = await asyncio.wait_for(reader.readline(), timeout=5.0)
+                if not hline or hline in (b"\r\n", b"\n"):
+                    break
+                s = hline.decode("latin-1", errors="ignore")
+                if s.lower().startswith("content-length:"):
+                    try:
+                        content_len = int(s.split(":", 1)[1].strip())
+                    except ValueError:
+                        content_len = 0
+            if content_len < 0 or content_len > MAX_INTERNAL_BODY_BYTES:
+                await _send_json(413, "Payload Too Large", {"ok": False, "error": "body_too_large"})
+                return
+            body = await asyncio.wait_for(reader.readexactly(content_len), timeout=10.0) if content_len > 0 else b""
+            if method == "GET" and path == "/internal/health":
+                await _send_json(200, "OK", {"ok": True, "port": INTERNAL_HTTP_PORT})
+                return
+            if method != "POST":
+                await _send_json(404, "Not Found", {"ok": False, "error": "not_found"})
+                return
+            try:
+                payload = json.loads(body.decode("utf-8")) if body else {}
+            except Exception:
+                await _send_json(400, "Bad Request", {"ok": False, "error": "invalid_json"})
+                return
+            if path == "/internal/ask_voice":
+                txt = str(payload.get("text") or "").strip()
+                if not txt:
+                    await _send_json(400, "Bad Request", {"ok": False, "error": "empty_text"})
+                    return
+                res = await self._ask_and_stream_tts(
+                    text=txt,
+                    session_id=payload.get("session_id"),
+                    output_modality=str(payload.get("output_modality") or "voice"),
+                    device=payload.get("device"),
+                    want_audio=bool(payload.get("want_audio", True)),
+                    wait_s=float(payload.get("wait_s", 55.0)),
+                )
+                await _send_json(200 if res.get("ok") else 502, "OK" if res.get("ok") else "Bad Gateway", res)
+                return
+            if path == "/internal/tts_message":
+                res = await self._fetch_tts_by_message_id(str(payload.get("message_id") or ""))
+                await _send_json(200 if res.get("ok") else 502, "OK" if res.get("ok") else "Bad Gateway", res)
+                return
+            await _send_json(404, "Not Found", {"ok": False, "error": "not_found"})
+        except Exception as exc:
+            log.warning("Internal HTTP error: %s", type(exc).__name__)
+            try:
+                await _send_json(500, "Internal Server Error", {"ok": False, "error": type(exc).__name__})
+            except Exception:
+                pass
+        finally:
+            try:
+                writer.close()
+                await writer.wait_closed()
+            except Exception:
+                pass
+
     async def run(self) -> None:
         await self.refresh_config()
         server = await asyncio.start_server(self.handle_client, LISTEN_HOST, LISTEN_PORT)
-        log.info("Listening strictly on %s:%d", LISTEN_HOST, LISTEN_PORT)
+        internal_srv = await asyncio.start_server(self._handle_internal_http, INTERNAL_HTTP_HOST, INTERNAL_HTTP_PORT)
+        log.info("Listening strictly on %s:%d (internal HTTP %s:%d)", LISTEN_HOST, LISTEN_PORT, INTERNAL_HTTP_HOST, INTERNAL_HTTP_PORT)
         stop_ev = asyncio.Event()
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGINT, signal.SIGTERM):
@@ -947,6 +1258,7 @@ class BridgeServer:
             except Exception:
                 pass
         server.close()
+        internal_srv.close()
         await self._stop_call()
         try:
             self._event_q.put_nowait(None)

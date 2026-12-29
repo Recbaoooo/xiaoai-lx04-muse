@@ -68,6 +68,29 @@ LX04 (:bridge) ── ws://<SERVER_IP>:8088/ws/voice ──► lx04-panel.servic
 
 > **提示**：一台服务端默认对应一台 LX04 音箱（`lx04-muse-voice.service` 为单设备连接设计）。可选在服务端设置 `LX04_API_TOKEN` 环境变量以保护 `/ws/voice` 握手（服务端使用恒定时间比对，并在启动日志与 `/admin` 顶部展示鉴权状态）；设置后请同步执行 `./scripts/deploy-lx04.sh --server http://<服务器IP>:8088 --voice-token <TOKEN>` 将同一令牌写入音箱 `voice_token.conf`。
 
+## 进阶：Muse 原声、晨报/晚报按需点播与反向控屏（`v0.2.0`）
+
+`lx04_voice_bridge.py` 同时在严格回环端口 `127.0.0.1:18091` 提供内部 Muse TTS 接口（复用官方 SDK `stream_tts`，失败自动回退 `edge-tts`）。
+
+### 1. 注册 `musegadget` 自定义命令（`lx04.briefing` / `lx04.panel`）
+
+```bash
+sudo install -d -m 0755 /opt/musegadget/bin /etc/musegadget/commands.d
+sudo install -m 0755 -o root -g root homelab-panel/muse-commands/lx04-cmd /opt/musegadget/bin/lx04-cmd
+sudo install -m 0644 -o root -g root homelab-panel/muse-commands/lx04.briefing.json /etc/musegadget/commands.d/lx04.briefing.json
+sudo install -m 0644 -o root -g root homelab-panel/muse-commands/lx04.panel.json /etc/musegadget/commands.d/lx04.panel.json
+sudo systemctl restart musegadget.service
+```
+
+### 2. 让现有定时晨报/晚报「静默缓存 + 呼叫点播」
+
+在你现有的 Muse 定时晨报 / 晚报任务提示词末尾追加一句话：
+
+- **晨报**：`生成完晨报后，顺手调用音箱命令 lx04.briefing（action="save", slot="morning", title="今早晨报", text=晨报全文, message_id=如可取得则填入, speak=false）静默缓存，不要自动播放。`
+- **晚报**：将 `slot` 改为 `"evening"`、`title` 改为 `"今晚晚报"`。
+
+完成后即可随时对音箱说 **`你好缪斯，念一下今早的晨报`**（或点击自定义布局中的「晨报」按钮），秒开可滑动阅读页并优先播放 **Muse 原声**。
+
 ## 与原生小爱同学共存
 
 本方案**不劫持** `MiVpmService`：

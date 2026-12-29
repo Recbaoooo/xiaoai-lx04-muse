@@ -15,6 +15,8 @@ import struct
 import subprocess
 import threading
 import time
+import urllib.error
+import urllib.request
 import uuid
 from pathlib import Path
 from typing import Any
@@ -43,6 +45,9 @@ MASCOT_DIR = DATA_DIR / "mascot"
 MASCOT_DIR.mkdir(parents=True, exist_ok=True)
 BACKGROUNDS_DIR = DATA_DIR / "backgrounds"
 BACKGROUNDS_DIR.mkdir(parents=True, exist_ok=True)
+BRIEFINGS_DIR = DATA_DIR / "briefings"
+BRIEFINGS_DIR.mkdir(parents=True, exist_ok=True)
+BRIEFINGS_FILE = BRIEFINGS_DIR / "briefings.json"
 DEFAULT_MASCOT_DIR = STATIC_DIR / "assets" / "default-mascot"
 TTS_CACHE_DIR = Path("/tmp/lx04_tts_cache")
 TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -90,6 +95,7 @@ ALLOWED_BOTTOM_BAR_ITEMS = (
     "mode",
     "settings",
     "clock",
+    "briefing",
 )
 DEFAULT_BOTTOM_BAR_ITEMS = ["ask", "mihome", "preset", "night", "details"]
 
@@ -569,7 +575,293 @@ _state: dict[str, Any] = {
 
 VOICE_BRIDGE_HOST = "127.0.0.1"
 VOICE_BRIDGE_PORT = 18089
+VOICE_BRIDGE_HTTP = "http://127.0.0.1:18091"
 MSG_JSON = 0x10
+
+BRIEFING_SLOTS = ("morning", "evening", "custom")
+_briefing_lock = threading.Lock()
+
+
+def _load_briefings() -> dict[str, Any]:
+    if not BRIEFINGS_FILE.exists():
+        return {}
+    try:
+        data = json.loads(BRIEFINGS_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception as exc:
+        log.warning("Failed to load briefings.json: %s", exc)
+        return {}
+
+
+def _save_briefings(data: dict[str, Any]) -> None:
+    BRIEFINGS_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = BRIEFINGS_FILE.with_suffix(".tmp")
+    bak = BRIEFINGS_FILE.with_suffix(".json.bak")
+    if BRIEFINGS_FILE.exists():
+        try:
+            shutil.copy2(BRIEFINGS_FILE, bak)
+        except Exception:
+            pass
+    raw = json.dumps(data, ensure_ascii=False, indent=2)
+    with tmp.open("w", encoding="utf-8") as fh:
+        fh.write(raw)
+        fh.flush()
+        os.fsync(fh.fileno())
+    tmp.replace(BRIEFINGS_FILE)
+
+
+def _call_bridge_http(path: str, payload: dict[str, Any], timeout: float = 60.0) -> dict[str, Any] | None:
+    try:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(
+            f"{VOICE_BRIDGE_HTTP}{path}",
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        log.warning("Bridge HTTP %s failed: %s", path, type(exc).__name__)
+        return None
+
+
+def _write_mp3_atomic(path: Path, raw: bytes) -> bool:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        with tmp.open("wb") as fh:
+            fh.write(raw)
+            fh.flush()
+            os.fsync(fh.fileno())
+        tmp.replace(path)
+        return True
+    except Exception as exc:
+        log.warning("Failed to save MP3 %s: %s", path.name, exc)
+        return False
+
+
+def _cache_briefing_audio_worker(slot: str, text: str, message_id: str, sid: str) -> None:
+    if slot not in BRIEFING_SLOTS or not text.strip():
+        return
+    with _cfg_lock:
+        vcfg = dict(_config["voice"])
+    out_path = BRIEFINGS_DIR / f"{slot}.mp3"
+    audio_source = ""
+
+    # 1. Try direct Muse original voice via message_id
+    if message_id and vcfg.get("provider", "none") == "muse":
+        res = _call_bridge_http("/internal/tts_message", {"message_id": message_id}, timeout=40.0)
+        if res and res.get("ok") and res.get("audio_b64"):
+            try:
+                raw = base64.b64decode(res["audio_b64"])
+                if raw and _write_mp3_atomic(out_path, raw):
+                    audio_source = "muse_tts"
+            except Exception:
+                pass
+
+    # 2. Fallback: ask Muse voice-modality side chat to read briefing aloud in its own voice
+    if not audio_source and vcfg.get("provider", "none") == "muse":
+        prompt = f"请直接用自然口语把下面这篇简报念给我听，不要额外寒暄或补充：\n{text[:1500]}"
+        res = _call_bridge_http(
+            "/internal/ask_voice",
+            {
+                "text": prompt,
+                "session_id": sid,
+                "output_modality": "voice",
+                "device": "mcu-wearable",
+                "want_audio": True,
+                "wait_s": 50.0,
+            },
+            timeout=65.0,
+        )
+        if res and res.get("ok") and res.get("audio_b64"):
+            try:
+                raw = base64.b64decode(res["audio_b64"])
+                if raw and _write_mp3_atomic(out_path, raw):
+                    audio_source = "muse_tts"
+            except Exception:
+                pass
+
+    # 3. Final fallback: local edge-tts
+    if not audio_source:
+        tts_text = _strip_for_tts(text, 1200)
+        if tts_text and _synthesize_mp3(
+            tts_text,
+            str(vcfg.get("tts_voice", "zh-CN-XiaoxiaoNeural")),
+            str(vcfg.get("tts_rate", "+6%")),
+            out_path,
+        ):
+            audio_source = "edge_tts"
+
+    if audio_source:
+        with _briefing_lock:
+            data = _load_briefings()
+            if slot in data:
+                data[slot]["audio_source"] = audio_source
+                data[slot]["audio_ready"] = True
+                data[slot]["audio_updated_at"] = int(time.time())
+                _save_briefings(data)
+        log.info("Briefing audio cached: slot=%s source=%s", slot, audio_source)
+
+
+def _save_briefing_entry(
+    slot: str,
+    title: str,
+    text: str,
+    message_id: str = "",
+    speak: bool = False,
+) -> dict[str, Any]:
+    s = slot if slot in BRIEFING_SLOTS else "morning"
+    clean_title = (title or ("今早晨报" if s == "morning" else ("今晚晚报" if s == "evening" else "简报"))).strip()[:80]
+    clean_text = (text or "").strip()[:4000]
+    if not clean_text:
+        return {"ok": False, "error": "empty_text"}
+    now_ts = int(time.time())
+    entry = {
+        "slot": s,
+        "title": clean_title,
+        "text": clean_text,
+        "message_id": str(message_id or "").strip()[:128],
+        "saved_at": now_ts,
+        "saved_at_str": dt.datetime.now().strftime("%m-%d %H:%M"),
+        "audio_ready": False,
+        "audio_source": "",
+    }
+    with _briefing_lock:
+        data = _load_briefings()
+        data[s] = entry
+        _save_briefings(data)
+    with _cfg_lock:
+        sid = str(_config["voice"].get("thread_id") or _state["session_id"]).strip()
+    threading.Thread(
+        target=_cache_briefing_audio_worker,
+        args=(s, clean_text, entry["message_id"], sid),
+        daemon=True,
+        name=f"briefing-tts-{s}",
+    ).start()
+    if speak:
+        return _play_briefing_slot(s)
+    return {"ok": True, "saved": True, "slot": s, "title": clean_title, "saved_at": now_ts}
+
+
+def _play_briefing_slot(slot: str = "latest") -> dict[str, Any]:
+    with _briefing_lock:
+        data = _load_briefings()
+    if not data:
+        return {"ok": False, "error": "no_briefing_saved"}
+    chosen = ""
+    if slot in BRIEFING_SLOTS and slot in data:
+        chosen = slot
+    else:
+        latest_item = max(data.items(), key=lambda kv: int((kv[1] or {}).get("saved_at") or 0))
+        chosen = latest_item[0]
+    entry = data.get(chosen) or {}
+    text = str(entry.get("text") or "").strip()
+    title = str(entry.get("title") or "简报").strip()
+    if not text:
+        return {"ok": False, "error": "briefing_empty"}
+
+    # Stop any live VoiceCall so it doesn't overlap cached playback
+    _send_vb_cmd("stop_call")
+
+    mp3_path = BRIEFINGS_DIR / f"{chosen}.mp3"
+    audio_source = str(entry.get("audio_source") or "")
+    if not mp3_path.exists():
+        # Synthesize immediately via edge-tts so on-demand playback never fails silently
+        with _cfg_lock:
+            vcfg = dict(_config["voice"])
+        tts_text = _strip_for_tts(text, 1200)
+        if tts_text and _synthesize_mp3(
+            tts_text,
+            str(vcfg.get("tts_voice", "zh-CN-XiaoxiaoNeural")),
+            str(vcfg.get("tts_rate", "+6%")),
+            mp3_path,
+        ):
+            audio_source = "edge_tts"
+
+    has_audio = mp3_path.exists()
+    ts = int(time.time())
+    with _state_lock:
+        _state["busy"] = False
+        _state["prompt"] = title
+        _state["reply"] = text
+        _state["state_updated_at"] = ts
+        if has_audio:
+            _state["muse_state"] = "speaking"
+            _state["audio_source"] = audio_source or "edge_tts"
+            _state["audio_url"] = f"/api/briefing/audio/{chosen}?v={ts}"
+            _state["audio_notify_end"] = True
+            _state["audio_seq"] += 1
+            _state["auto_return_at"] = time.time() + 180
+        else:
+            _state["muse_state"] = "done"
+            _state["audio_source"] = ""
+            _state["auto_return_at"] = time.time() + 60
+    return {
+        "ok": True,
+        "played_on_speaker": True,
+        "slot": chosen,
+        "title": title,
+        "audio_source": audio_source or ("none" if not has_audio else "edge_tts"),
+        "note": "The LX04 speaker is already displaying and reading this briefing aloud; keep your reply minimal or silent.",
+    }
+
+
+def _try_quick_action(text: str) -> dict[str, Any] | None:
+    q = (text or "").strip().lower()
+    if not q or len(q) > 24:
+        return None
+    if any(w in q for w in ("什么", "为什么", "怎么", "吗", "多少", "谁", "哪", "?", "？")):
+        return None
+    # Morning/evening briefing playback
+    if any(k in q for k in ("晨报", "早报")):
+        if any(v in q for v in ("念", "读", "播", "听", "看", "打开", "放", "今早", "今日", "今天")):
+            return {"quick_action": "play_briefing_morning", **_play_briefing_slot("morning")}
+    if "晚报" in q:
+        if any(v in q for v in ("念", "读", "播", "听", "看", "打开", "放", "今晚", "今日", "今天")):
+            return {"quick_action": "play_briefing_evening", **_play_briefing_slot("evening")}
+    # Display modes
+    mode_target = None
+    if "客厅模式" in q or q in ("切客厅", "切换客厅"):
+        mode_target = "living"
+    elif "桌搭模式" in q or q in ("切桌搭", "切换桌搭"):
+        mode_target = "desk"
+    elif "自定义模式" in q or "自定义布局" in q:
+        mode_target = "custom"
+    if mode_target:
+        with _cfg_lock:
+            _config.setdefault("display", {})["mode"] = mode_target
+            _save_config(_config)
+        return {"ok": True, "quick_action": f"mode_{mode_target}", "mode": mode_target}
+    # Theme switching
+    theme_target = None
+    if any(k in q for k in ("深色模式", "夜间模式", "暗黑模式", "暗色模式")):
+        theme_target = "dark"
+    elif any(k in q for k in ("浅色模式", "白天模式", "日间模式", "亮色模式")):
+        theme_target = "light"
+    elif "自动主题" in q or "自动模式" in q:
+        theme_target = "auto"
+    if theme_target:
+        with _cfg_lock:
+            _config.setdefault("theme", {})["mode"] = theme_target
+            _save_config(_config)
+        return {"ok": True, "quick_action": f"theme_{theme_target}", "theme": theme_target}
+    # Stop / refresh
+    if any(k in q for k in ("停止播报", "别念了", "暂停播报", "闭嘴", "静音")):
+        _send_vb_cmd("stop_call")
+        with _state_lock:
+            _state["stop_seq"] += 1
+            _state["busy"] = False
+            _state["muse_state"] = "idle"
+            _state["auto_return_at"] = 0.0
+        return {"ok": True, "quick_action": "stop_audio"}
+    if any(k in q for k in ("刷新屏幕", "刷新面板", "重载面板")):
+        with _state_lock:
+            _state["cmd_action"] = "reload"
+            _state["cmd_seq"] += 1
+        return {"ok": True, "quick_action": "reload"}
+    return None
 
 _vb_lock = threading.Lock()
 _vb_state: dict[str, Any] = {
@@ -802,30 +1094,68 @@ def _ask_muse_worker(text: str, source: str, session_id: str) -> None:
     except Exception:
         safe_sid = str(uuid.uuid4())
     try:
-        muse_group = str(vcfg.get("muse_run_group") or os.environ.get("MUSE_RUN_GROUP") or "").strip()
-        if muse_group and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", muse_group):
-            cmd = [
-                "sg",
-                muse_group,
-                "-c",
-                f"/usr/local/bin/musegadget send-user-msg --session-id {shlex.quote(safe_sid)} --wait 60 -",
-            ]
-        else:
-            cmd = [
-                "/usr/local/bin/musegadget",
-                "send-user-msg",
-                "--session-id",
-                safe_sid,
-                "--wait",
-                "60",
-                "-",
-            ]
-        res = subprocess.run(cmd, input=text, capture_output=True, text=True, timeout=68)
+        tts_enabled = bool(vcfg.get("tts_enabled", True))
+        reply = ""
+        audio_url = ""
+        audio_source = ""
+        used_bridge = False
+
+        # Prefer Muse native original voice via internal voice-bridge HTTP API
+        bridge_res = _call_bridge_http(
+            "/internal/ask_voice",
+            {
+                "text": text,
+                "session_id": safe_sid,
+                "output_modality": "voice" if tts_enabled else "text",
+                "want_audio": tts_enabled,
+                "wait_s": 55.0,
+            },
+            timeout=65.0,
+        )
+        if bridge_res and bridge_res.get("ok") and str(bridge_res.get("reply") or "").strip():
+            used_bridge = True
+            reply = str(bridge_res["reply"]).strip()
+            if tts_enabled and bridge_res.get("audio_b64"):
+                try:
+                    raw_mp3 = base64.b64decode(bridge_res["audio_b64"])
+                    fname = f"reply_{int(time.time() * 1000)}.mp3"
+                    if raw_mp3 and _write_mp3_atomic(TTS_CACHE_DIR / fname, raw_mp3):
+                        audio_url = f"/api/audio/{fname}"
+                        audio_source = "muse_tts"
+                        _prune_tts_cache()
+                except Exception:
+                    audio_url = ""
+
+        # Fallback to CLI send-user-msg if internal bridge API wasn't available
+        err_msg = ""
+        if not used_bridge:
+            muse_group = str(vcfg.get("muse_run_group") or os.environ.get("MUSE_RUN_GROUP") or "").strip()
+            if muse_group and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", muse_group):
+                cmd = [
+                    "sg",
+                    muse_group,
+                    "-c",
+                    f"/usr/local/bin/musegadget send-user-msg --session-id {shlex.quote(safe_sid)} --wait 60 -",
+                ]
+            else:
+                cmd = [
+                    "/usr/local/bin/musegadget",
+                    "send-user-msg",
+                    "--session-id",
+                    safe_sid,
+                    "--wait",
+                    "60",
+                    "-",
+                ]
+            res = subprocess.run(cmd, input=text, capture_output=True, text=True, timeout=68)
+            if res.returncode == 0 and res.stdout.strip():
+                reply = res.stdout.strip()
+            else:
+                err_msg = (res.stderr or res.stdout or "连接超时").strip()[:120]
+
         elapsed = time.monotonic() - t0
-        if res.returncode == 0 and res.stdout.strip():
-            reply = res.stdout.strip()
-            audio_url = ""
-            if vcfg.get("tts_enabled", True):
+        if reply:
+            if tts_enabled and not audio_url:
                 tts_text = _strip_for_tts(reply, int(vcfg.get("max_tts_chars", 240)))
                 fname = f"reply_{int(time.time() * 1000)}.mp3"
                 out_path = TTS_CACHE_DIR / fname
@@ -836,6 +1166,7 @@ def _ask_muse_worker(text: str, source: str, session_id: str) -> None:
                     out_path,
                 ):
                     audio_url = f"/api/audio/{fname}"
+                    audio_source = "edge_tts"
                     _prune_tts_cache()
 
             auto_sec = int(vcfg.get("auto_return_sec", 18))
@@ -845,7 +1176,7 @@ def _ask_muse_worker(text: str, source: str, session_id: str) -> None:
                 _state["busy"] = False
                 if audio_url:
                     _state["muse_state"] = "speaking"
-                    _state["audio_source"] = "edge_tts"
+                    _state["audio_source"] = audio_source or "edge_tts"
                     _state["audio_url"] = audio_url
                     _state["audio_notify_end"] = True
                     _state["audio_seq"] += 1
@@ -855,7 +1186,7 @@ def _ask_muse_worker(text: str, source: str, session_id: str) -> None:
                     _state["auto_return_at"] = time.time() + auto_sec
             _record_history(source, text, reply, elapsed, True)
         else:
-            err = (res.stderr or res.stdout or "连接超时").strip()[:120]
+            err = err_msg or "连接超时"
             msg = f"抱歉，{mascot_name}暂时没联系上：{err}"
             with _state_lock:
                 _state["reply"] = msg
@@ -1274,6 +1605,9 @@ def ask_muse(req: AskReq) -> JSONResponse:
     text = req.text.strip()
     if not text:
         return JSONResponse({"ok": False, "error": "empty"}, status_code=400)
+    qa = _try_quick_action(text)
+    if qa is not None:
+        return JSONResponse(qa, status_code=200 if qa.get("ok") else 404)
     res = _start_muse_turn(text, req.source)
     return JSONResponse(res, status_code=200 if res.get("ok") else 409)
 
@@ -1293,6 +1627,10 @@ def voice_query(req: VoiceQueryReq) -> JSONResponse:
         return JSONResponse({"ok": False, "error": "missing text"}, status_code=400)
     if not text:
         return JSONResponse({"ok": False, "error": "empty"}, status_code=400)
+    qa = _try_quick_action(text)
+    if qa is not None:
+        qa["matched"] = True
+        return JSONResponse(qa, status_code=200 if qa.get("ok") else 404)
     res = _start_muse_turn(text, req.source)
     res["matched"] = True
     return JSONResponse(res, status_code=200 if res.get("ok") else 409)
@@ -1417,16 +1755,175 @@ def voice_barge_in() -> JSONResponse:
 def voice_replay() -> JSONResponse:
     with _state_lock:
         url = str(_state.get("audio_url") or "")
-        if not url.startswith("/api/audio/"):
+        clean_url = url.split("?", 1)[0]
+        if clean_url.startswith("/api/audio/"):
+            fname = Path(clean_url.rsplit("/", 1)[-1]).name
+            target = TTS_CACHE_DIR / fname
+        elif clean_url.startswith("/api/briefing/audio/"):
+            slot = Path(clean_url.rsplit("/", 1)[-1]).name
+            if slot not in BRIEFING_SLOTS:
+                return JSONResponse({"ok": False, "error": "no_audio"}, status_code=404)
+            target = BRIEFINGS_DIR / f"{slot}.mp3"
+        else:
             return JSONResponse({"ok": False, "error": "no_audio"}, status_code=404)
-        fname = Path(url.rsplit("/", 1)[-1]).name
-        if not (TTS_CACHE_DIR / fname).exists():
+        if not target.exists():
             return JSONResponse({"ok": False, "error": "audio_expired"}, status_code=404)
         _state["audio_seq"] += 1
         _state["muse_state"] = "speaking"
-        _state["auto_return_at"] = time.time() + 45
+        _state["auto_return_at"] = time.time() + 90
         _state["state_updated_at"] = int(time.time())
     return JSONResponse({"ok": True})
+
+
+@app.get("/api/briefings")
+def get_briefings() -> JSONResponse:
+    with _briefing_lock:
+        data = _load_briefings()
+    out = {}
+    for k, v in data.items():
+        if isinstance(v, dict):
+            item = dict(v)
+            item["audio_ready"] = (BRIEFINGS_DIR / f"{k}.mp3").exists()
+            out[k] = item
+    return JSONResponse({"ok": True, "items": out})
+
+
+@app.get("/api/briefing/audio/{slot}")
+def get_briefing_audio(slot: str) -> FileResponse:
+    if slot not in BRIEFING_SLOTS:
+        raise HTTPException(status_code=404, detail="invalid slot")
+    p = BRIEFINGS_DIR / f"{slot}.mp3"
+    if not p.exists():
+        raise HTTPException(status_code=404, detail="briefing audio missing")
+    return FileResponse(p, media_type="audio/mpeg", headers={"Cache-Control": "no-cache"})
+
+
+@app.post("/api/briefing/save")
+async def save_briefing(request: Request) -> JSONResponse:
+    body = await request.json()
+    res = _save_briefing_entry(
+        slot=str(body.get("slot") or "morning"),
+        title=str(body.get("title") or ""),
+        text=str(body.get("text") or ""),
+        message_id=str(body.get("message_id") or ""),
+        speak=bool(body.get("speak", False)),
+    )
+    return JSONResponse(res, status_code=200 if res.get("ok") else 400)
+
+
+@app.post("/api/briefing/play")
+async def play_briefing(request: Request) -> JSONResponse:
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    slot = str((body or {}).get("slot") or "latest")
+    res = _play_briefing_slot(slot)
+    return JSONResponse(res, status_code=200 if res.get("ok") else 404)
+
+
+def _require_loopback(request: Request) -> None:
+    client_host = request.client.host if request.client else ""
+    if client_host not in ("127.0.0.1", "::1", "testclient"):
+        raise HTTPException(status_code=403, detail="loopback only")
+
+
+@app.post("/api/gadget/briefing")
+async def gadget_briefing(request: Request) -> JSONResponse:
+    _require_loopback(request)
+    body = await request.json()
+    action = str(body.get("action") or "").strip().lower()
+    if action == "save":
+        res = _save_briefing_entry(
+            slot=str(body.get("slot") or "morning"),
+            title=str(body.get("title") or ""),
+            text=str(body.get("text") or ""),
+            message_id=str(body.get("message_id") or ""),
+            speak=bool(body.get("speak", False)),
+        )
+        return JSONResponse(res, status_code=200 if res.get("ok") else 400)
+    if action == "play":
+        res = _play_briefing_slot(str(body.get("slot") or "latest"))
+        return JSONResponse(res, status_code=200 if res.get("ok") else 404)
+    if action == "latest":
+        with _briefing_lock:
+            data = _load_briefings()
+        summary = {
+            k: {
+                "title": v.get("title", ""),
+                "saved_at_str": v.get("saved_at_str", ""),
+                "audio_ready": (BRIEFINGS_DIR / f"{k}.mp3").exists(),
+                "audio_source": v.get("audio_source", ""),
+                "length": len(str(v.get("text") or "")),
+            }
+            for k, v in data.items()
+            if isinstance(v, dict)
+        }
+        return JSONResponse({"ok": True, "briefings": summary})
+    return JSONResponse({"ok": False, "error": "invalid action (expected save|play|latest)"}, status_code=400)
+
+
+@app.post("/api/gadget/panel")
+async def gadget_panel(request: Request) -> JSONResponse:
+    _require_loopback(request)
+    body = await request.json()
+    action = str(body.get("action") or "").strip().lower()
+    val = str(body.get("value") or "").strip()
+    if action in ("mode_desk", "mode_living", "mode_custom"):
+        mode = action.split("_", 1)[1]
+        with _cfg_lock:
+            _config.setdefault("display", {})["mode"] = mode
+            _save_config(_config)
+        return JSONResponse({"ok": True, "action": action, "mode": mode})
+    if action == "next_preset":
+        with _cfg_lock:
+            layouts = _sanitize_layouts(_config.get("layouts"))
+            _config["layouts"] = layouts
+            cur_id = str((_config.get("display") or {}).get("active_layout_id") or "")
+            ids = [l["id"] for l in layouts]
+            nxt = ids[(ids.index(cur_id) + 1) % len(ids)] if cur_id in ids else ids[0]
+            _config["display"]["mode"] = "custom"
+            _config["display"]["active_layout_id"] = nxt
+            _save_config(_config)
+        return JSONResponse({"ok": True, "action": action, "active_layout_id": nxt})
+    if action in ("theme_dark", "theme_light", "theme_auto"):
+        tmode = action.split("_", 1)[1]
+        with _cfg_lock:
+            _config.setdefault("theme", {})["mode"] = tmode
+            _save_config(_config)
+        return JSONResponse({"ok": True, "action": action, "theme": tmode})
+    if action == "stop_audio":
+        _send_vb_cmd("stop_call")
+        with _state_lock:
+            _state["stop_seq"] += 1
+            _state["busy"] = False
+            _state["muse_state"] = "idle"
+            _state["auto_return_at"] = 0.0
+        return JSONResponse({"ok": True, "action": action})
+    if action == "reload":
+        with _state_lock:
+            _state["cmd_action"] = "reload"
+            _state["cmd_seq"] += 1
+        return JSONResponse({"ok": True, "action": action})
+    if action == "set_reminder":
+        with _cfg_lock:
+            _config.setdefault("mascot", {})["reminder"] = val[:120]
+            _save_config(_config)
+        return JSONResponse({"ok": True, "action": action, "reminder": val[:120]})
+    if action == "status":
+        snap = collector.snapshot()
+        with _cfg_lock:
+            mode = (_config.get("display") or {}).get("mode", "desk")
+            theme = (_config.get("theme") or {}).get("mode", "auto")
+        return JSONResponse({
+            "ok": True,
+            "mode": mode,
+            "theme": theme,
+            "weather": snap["weather"],
+            "network": {"online": snap["network"]["online"], "latency_ms": snap["network"]["latency_ms"]},
+            "homelab": {"cpu_pct": snap["homelab"]["cpu_pct"], "mem_pct": snap["homelab"]["mem_pct"], "services": snap["homelab"]["services"]},
+        })
+    return JSONResponse({"ok": False, "error": "invalid action"}, status_code=400)
 
 
 @app.websocket("/ws/voice")
