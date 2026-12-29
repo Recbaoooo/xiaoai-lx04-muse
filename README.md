@@ -24,9 +24,9 @@
 
 - **完整闭环**：内置从零开始的 **BROM 原厂备份 → Magisk v27 离线修补 → 免弹窗 Root ADB → 无侵入精简防 OTA** 分步工具箱（`unlock-adb/`）。
 - **零改代码个性化**：Apple Liquid Glass 风格 `/admin` 控制台支持：
-  - **12×6 自由网格布局编辑器**（11 种小组件、自由拖拽缩放、多主题切换、自定义背景上传、任意放置快捷按钮栏）；
+  - **Aura Canvas 无界融底视觉语言与 12×6 实时画布**：内置 22 KB 离线 SIL OFL 1.1 数字字体（`Outfit` 200/400 + `JetBrains Mono` 300）、4 套径向光场氛围（默认昼瓷白 / 夜极光）与 `纯无界 / 极淡雾面` 质感，11 种小组件自由拖拽缩放，`/admin` 与音箱端双向实时同步；
   - **助手昵称、形象与昼夜状态动画自定义**（内置「极光灵球」与「桌面小机器人」开源预设，支持上传日间/夜间头像与可选 MP4 状态视频，深色主题自动切换）；
-  - **自定义中英文唤醒词**、天气城市/坐标，以及 **晨报/晚报/自定义简报缓存管理**（静默预缓存 + 呼叫按需点播，支持展开全文、手动测试与删除）；
+  - **自定义中英文唤醒词、Quick Actions 与简报管理**：在 `/admin → 总览` 与 `语音` 页管理 **晨报/晚报/自定义简报缓存**（静默预缓存 + 呼叫按需点播，优先 Muse 原声），支持 **Quick Actions 开关、自定义短语规则与一键真机测试**（含硬件音量 `volume_up/down/set/get` 与 Aura 切换）；
   - **可选软路由 SSH 遥测、自定义 systemd 服务监控与安全收紧状态灯**（没有 OpenWrt 也能零报错使用）。
 - **纯面板 / Muse 实时语音双模式**：没有 Meta Muse 账号也能直接跑时钟 + 天气 + Homelab 监控 + 米家入口；配置 Muse 后即可开启双语本地唤醒（`sherpa-onnx`）、低延迟实时语音对话、**Muse 原声 `stream_tts`**、可滑动长文本语音页（支持打断、字号切换与重播）及受限命令模式（`musegadget-restricted.py` 禁用默认 Shell/文件命令，仅开放 `lx04.*`）。
 - **免编译通用 APK + Systemless Magisk 模块**：通用壳 `lx04-panel.apk` 支持运行时配置服务器地址与 `DUMP` 权限 `AdminCommandReceiver`，悬浮返回球自动同步自定义头像；另提供 `scripts/build-magisk-module.sh` 一键打包一体化 Systemless 模块（`/system/app/LX04Panel` + 精简屏蔽）。
