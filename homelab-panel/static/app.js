@@ -999,7 +999,7 @@
           var hSz = Math.round(clampNum(r.height - 18, 48, 86));
           html += '<div class="cw-card cw-card-plain" style="' + stylePos + '"><div class="cw-mascot-horiz">';
           html += '<div class="cw-mascot-stage" id="custom-stage" style="width:' + hSz + 'px;height:' + hSz + 'px">';
-          html += '<img class="mascot-media mascot-img" id="custom-img" src="' + escapeHtml(currentMascotIdleUrl) + '" alt="' + escapeHtml(currentMascotName) + '">';
+          html += '<img class="mascot-media mascot-img" id="custom-img" src="' + escapeHtml(activeIdleUrl()) + '" alt="' + escapeHtml(currentMascotName) + '">';
           html += '<video class="mascot-media mascot-vid" id="custom-vid" muted="muted" playsinline="playsinline" disableRemotePlayback="disableRemotePlayback" preload="auto"></video>';
           html += '</div>';
           html += '<div class="cw-mascot-horiz-meta"><div class="cw-mascot-horiz-title"><span class="dot dot-green" data-cw="m-dot"></span><span data-cw="m-text">' + escapeHtml(currentMascotName) + '在线</span></div>';
@@ -1014,7 +1014,7 @@
           html += '<div class="cw-card cw-card-plain cw-card-mascot" style="' + stylePos + '">';
           html += '<div class="halo-stage" style="width:' + (stageSz + 22) + 'px;height:' + (stageSz + 22) + 'px"><div class="halo-bloom"></div>';
           html += '<div class="cw-mascot-stage" id="custom-stage" style="width:' + stageSz + 'px;height:' + stageSz + 'px">';
-          html += '<img class="mascot-media mascot-img" id="custom-img" src="' + escapeHtml(currentMascotIdleUrl) + '" alt="' + escapeHtml(currentMascotName) + '">';
+          html += '<img class="mascot-media mascot-img" id="custom-img" src="' + escapeHtml(activeIdleUrl()) + '" alt="' + escapeHtml(currentMascotName) + '">';
           html += '<video class="mascot-media mascot-vid" id="custom-vid" muted="muted" playsinline="playsinline" disableRemotePlayback="disableRemotePlayback" preload="auto"></video>';
           html += '</div></div>';
           if (r.height >= 160) {

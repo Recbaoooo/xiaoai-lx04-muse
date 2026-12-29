@@ -1194,7 +1194,16 @@ body {
   overflow: hidden;
   cursor: grab;
   touch-action: none;
-  transition: box-shadow 0.14s ease, border-color 0.14s ease;
+  transition: box-shadow 0.14s ease, border-color 0.14s ease, outline-color 0.14s ease;
+}
+
+.canvas-widget.canvas-widget-mascot {
+  overflow: visible;
+}
+
+.canvas-widget:hover:not(.selected) {
+  outline: 1px dashed rgba(148, 163, 184, 0.35);
+  outline-offset: -1px;
 }
 
 .canvas-widget:active {

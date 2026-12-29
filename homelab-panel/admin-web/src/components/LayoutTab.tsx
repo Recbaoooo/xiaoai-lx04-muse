@@ -175,9 +175,6 @@ function renderWidgetPreviewContent(
   const trackBg = isLightText ? 'rgba(255,255,255,0.16)' : 'rgba(15,23,42,0.12)';
   const pillBg = hasCustomBg ? (isLightText ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.68)') : palette.pill;
   const badgeFg = isLightText ? '#F8FAFC' : '#0F172A';
-  const borderCol = hasCustomBg ? (isLightText ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.14)') : palette.line;
-  const aqiBg = isLightText ? 'rgba(52,211,153,0.18)' : 'rgba(16,185,129,0.14)';
-  const aqiFg = isLightText ? '#6EE7B7' : '#047857';
   const halo1 = hasCustomBg ? (isLightText ? 'rgba(56,189,248,0.22)' : 'rgba(56,189,248,0.16)') : palette.halo1;
   const halo2 = hasCustomBg ? (isLightText ? 'rgba(45,212,191,0.11)' : 'rgba(251,191,36,0.10)') : palette.halo2;
   const dispStyle = {
@@ -193,6 +190,25 @@ function renderWidgetPreviewContent(
   const dWeek = `${dWeekday} ${dDate.replace('月', '/').replace('日', '')}`;
   const dSub = dashboard ? `${dashboard.lunar ? `${dashboard.lunar} · ` : ''}${dashboard.city}` : '农历 · 北京';
   const wx = dashboard?.weather;
+  const aqiTone = wx?.aqi_tone || 'good';
+  const aqiColors =
+    hasCustomBg && isLightText
+      ? aqiTone === 'ok'
+        ? { fg: '#7DD3FC', bg: 'rgba(56,189,248,0.22)' }
+        : aqiTone === 'mid'
+          ? { fg: '#FDE68A', bg: 'rgba(251,191,36,0.22)' }
+          : aqiTone === 'bad'
+            ? { fg: '#FECACA', bg: 'rgba(248,113,113,0.22)' }
+            : { fg: '#6EE7B7', bg: 'rgba(52,211,153,0.20)' }
+      : aqiTone === 'ok'
+        ? { fg: acc, bg: 'rgba(56,189,248,0.16)' }
+        : aqiTone === 'mid'
+          ? { fg: isLightText ? '#FBBF24' : '#D97706', bg: 'rgba(251,191,36,0.18)' }
+          : aqiTone === 'bad'
+            ? { fg: dotRed, bg: 'rgba(248,113,113,0.18)' }
+            : { fg: dotGreen, bg: isLightText ? 'rgba(52,211,153,0.16)' : 'rgba(5,150,105,0.12)' };
+  const aqiBg = aqiColors.bg;
+  const aqiFg = aqiColors.fg;
   const net = dashboard?.network;
   const lab = dashboard?.homelab;
   const muse = dashboard?.muse;
@@ -235,9 +251,7 @@ function renderWidgetPreviewContent(
         {showMeta && (
           <div
             style={{
-              marginLeft: stacked ? 0 : '16px',
-              paddingLeft: stacked ? 0 : '16px',
-              borderLeft: stacked ? 'none' : `1px solid ${borderCol}`,
+              marginLeft: stacked ? 0 : '14px',
               marginTop: stacked ? '6px' : 0,
               textAlign: stacked ? 'center' : 'left',
               minWidth: 0,
@@ -422,10 +436,10 @@ function renderWidgetPreviewContent(
           </div>
         </div>
         {showRange && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '10px', width: '100%' }}>
-            <span style={{ fontSize: '12px', fontWeight: 500, color: muted, fontVariantNumeric: 'tabular-nums' }}>{wx?.low ?? '--'}°</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px', width: '100%' }}>
+            <span style={{ fontSize: '11px', fontWeight: 500, color: muted, fontVariantNumeric: 'tabular-nums' }}>{wx?.low ?? '--'}°</span>
             <div style={{ position: 'relative', flex: 1, height: '4px', borderRadius: '99px', background: trackBg }}>
-              <div style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, borderRadius: '99px', background: 'linear-gradient(90deg, #38BDF8 0%, #5CE1E6 50%, #FBBF24 100%)', opacity: 0.78 }} />
+              <div style={{ position: 'absolute', left: '12%', right: '12%', top: 0, bottom: 0, borderRadius: '99px', background: 'linear-gradient(90deg, #38BDF8 0%, #5CE1E6 50%, #FBBF24 100%)', opacity: 0.78 }} />
               <div
                 style={{
                   position: 'absolute',
@@ -440,7 +454,7 @@ function renderWidgetPreviewContent(
                 }}
               />
             </div>
-            <span style={{ fontSize: '12px', fontWeight: 500, color: muted, fontVariantNumeric: 'tabular-nums' }}>{wx?.high ?? '--'}°</span>
+            <span style={{ fontSize: '11px', fontWeight: 500, color: muted, fontVariantNumeric: 'tabular-nums' }}>{wx?.high ?? '--'}°</span>
           </div>
         )}
       </div>
@@ -535,14 +549,14 @@ function renderWidgetPreviewContent(
         {rect.height >= 160 && (
           <div
             style={{
-              marginTop: '6px',
-              padding: '4px 12px',
+              marginTop: '12px',
+              padding: '5px 14px',
               borderRadius: '999px',
               fontSize: `${pillSz}px`,
               fontWeight: 600,
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '6px',
+              gap: '7px',
               background: pillBg,
               color: badgeFg,
               whiteSpace: 'nowrap',
@@ -553,7 +567,7 @@ function renderWidgetPreviewContent(
           </div>
         )}
         {showRemind && (
-          <div style={{ marginTop: '6px', fontSize: `${remSz}px`, fontWeight: 500, color: muted, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <div style={{ marginTop: '5px', fontSize: `${remSz}px`, fontWeight: 500, color: muted, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {muse?.reminder || '喊「你好缪斯 / Hey Muse」'}
           </div>
         )}
@@ -575,13 +589,13 @@ function renderWidgetPreviewContent(
             <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: net?.online === false ? dotRed : dotGreen }} />
             网络
           </span>
-          <span style={{ fontSize: `${Math.max(11, nTitleSz - 2)}px`, fontWeight: 600, padding: '2px 8px', borderRadius: '999px', background: pillBg, color: badgeFg }}>
+          <span style={{ fontSize: `${Math.max(11, nTitleSz - 2)}px`, fontWeight: 700, color: acc, fontVariantNumeric: 'tabular-nums' }}>
             {net?.latency_ms != null ? `${net.latency_ms}ms` : '--ms'}
           </span>
         </div>
-        <div style={{ display: 'flex', gap: '9px', fontSize: `${nRateSz}px`, fontWeight: 500, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden' }}>
-          <span><span style={{ color: acc }}>↓</span>{net?.down_val ?? '0'}<small style={{ fontSize: '0.62em', color: muted, marginLeft: '1px' }}>{dUnit}</small></span>
-          <span><span style={{ color: acc2 }}>↑</span>{net?.up_val ?? '0'}<small style={{ fontSize: '0.62em', color: muted, marginLeft: '1px' }}>{uUnit}</small></span>
+        <div style={{ display: 'flex', gap: '10px', fontSize: `${nRateSz}px`, fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden' }}>
+          <span><span style={{ color: acc, fontSize: '0.78em', marginRight: '2px' }}>↓</span>{net?.down_val ?? '0'}<small style={{ fontSize: '0.65em', color: muted, marginLeft: '1px' }}>{dUnit}</small></span>
+          <span><span style={{ color: acc, fontSize: '0.78em', marginRight: '2px' }}>↑</span>{net?.up_val ?? '0'}<small style={{ fontSize: '0.65em', color: muted, marginLeft: '1px' }}>{uUnit}</small></span>
         </div>
         {rect.height >= 96 && (
           <div style={{ marginTop: '5px', fontSize: `${nSubSz}px`, fontWeight: 500, color: muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -593,29 +607,33 @@ function renderWidgetPreviewContent(
   }
 
   if (w.type === 'homelab') {
-    const lTitleSz = Math.round(clampNum(14 * fs, 12, 18));
-    const lRowSz = Math.round(clampNum(13 * fs, 11, 16));
+    const lTitleSz = Math.round(clampNum(15 * fs, 12, 20));
+    const lRowSz = Math.round(clampNum(13.5 * fs, 11, 18));
     const cpu = lab?.cpu_pct ?? 0;
     const mem = lab?.mem_pct ?? 0;
     return (
       <div style={{ width: '100%' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: `${lTitleSz}px`, fontWeight: 600, color: muted, marginBottom: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: `${lTitleSz}px`, fontWeight: 600, color: muted, marginBottom: '6px' }}>
           <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: acc }} />
           Homelab
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '9px', fontSize: `${lRowSz}px`, fontVariantNumeric: 'tabular-nums' }}>
-          <span style={{ width: '32px', color: muted, fontWeight: 500 }}>CPU</span>
-          <div style={{ flex: 1, height: '3px', borderRadius: '99px', background: trackBg, overflow: 'hidden' }}>
-            <div style={{ width: `${Math.max(4, Math.min(100, cpu))}%`, height: '100%', borderRadius: '99px', background: `linear-gradient(90deg, ${acc}, ${acc2})` }} />
+        <div style={{ marginBottom: '7px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: `${lRowSz}px`, marginBottom: '4px', color: muted, fontVariantNumeric: 'tabular-nums' }}>
+            <span>CPU</span>
+            <span>{cpu}%</span>
           </div>
-          <span style={{ width: '34px', textAlign: 'right', fontWeight: 600 }}>{cpu}%</span>
+          <div style={{ width: '100%', height: '3px', borderRadius: '99px', background: trackBg, overflow: 'hidden' }}>
+            <div style={{ width: `${Math.max(2, Math.min(100, cpu))}%`, height: '100%', borderRadius: '99px', background: `linear-gradient(90deg, ${acc}, ${acc2})` }} />
+          </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: `${lRowSz}px`, fontVariantNumeric: 'tabular-nums' }}>
-          <span style={{ width: '32px', color: muted, fontWeight: 500 }}>内存</span>
-          <div style={{ flex: 1, height: '3px', borderRadius: '99px', background: trackBg, overflow: 'hidden' }}>
-            <div style={{ width: `${Math.max(4, Math.min(100, mem))}%`, height: '100%', borderRadius: '99px', background: `linear-gradient(90deg, ${dotGreen}, ${acc})` }} />
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: `${lRowSz}px`, marginBottom: '4px', color: muted, fontVariantNumeric: 'tabular-nums' }}>
+            <span>内存</span>
+            <span>{mem}%</span>
           </div>
-          <span style={{ width: '34px', textAlign: 'right', fontWeight: 600 }}>{mem}%</span>
+          <div style={{ width: '100%', height: '3px', borderRadius: '99px', background: trackBg, overflow: 'hidden' }}>
+            <div style={{ width: `${Math.max(2, Math.min(100, mem))}%`, height: '100%', borderRadius: '99px', background: `linear-gradient(90deg, ${dotGreen}, ${acc})` }} />
+          </div>
         </div>
       </div>
     );
@@ -685,10 +703,10 @@ function renderWidgetPreviewContent(
           display: 'flex',
           flexDirection: isCol ? 'column' : 'row',
           flexWrap: isGrid ? 'wrap' : 'nowrap',
-          alignItems: isCol ? 'stretch' : 'center',
+          alignItems: 'stretch',
           alignContent: isGrid ? 'space-between' : undefined,
           justifyContent: 'space-between',
-          gap: isCol ? '6px' : isGrid ? '6px' : '8px',
+          gap: isCol ? '7px' : isGrid ? '6px' : '7px',
           width: '100%',
           height: '100%',
         }}
@@ -705,7 +723,6 @@ function renderWidgetPreviewContent(
                 flex: isGrid ? 'none' : 1,
                 width: isGrid ? (isLastOdd ? '100%' : 'calc(50% - 3px)') : isCol ? '100%' : undefined,
                 height: isGrid ? (isGrid3 ? 'calc(33.33% - 4px)' : 'calc(50% - 3px)') : isCol ? undefined : '100%',
-                maxHeight: isCol || isGrid ? 'none' : '44px',
                 minWidth: 0,
                 padding: iconOnly ? '0' : '0 8px',
                 borderRadius: '999px',
@@ -756,9 +773,16 @@ export function LayoutTab({
   const [stageScale, setStageScale] = useState(0.9);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [previewTheme, setPreviewTheme] = useState<EffectiveTheme>(dashboard?.theme.effective ?? 'light');
+  const previewThemeTouchedRef = useRef(false);
   const [drag, setDrag] = useState<DragState | null>(null);
   const [bgItems, setBgItems] = useState<BackgroundItem[]>([]);
   const [uploadingBg, setUploadingBg] = useState(false);
+
+  useEffect(() => {
+    if (!previewThemeTouchedRef.current && dashboard?.theme.effective) {
+      setPreviewTheme(dashboard.theme.effective);
+    }
+  }, [dashboard?.theme.effective]);
 
   const loadBgGallery = useCallback(async () => {
     try {
@@ -1157,13 +1181,14 @@ export function LayoutTab({
   };
 
   const stageBg = auraPalette.screenBg;
-  const stageCardBg = hasCustomBg
-    ? textTone === 'light'
-      ? `rgba(10, 16, 28, ${Math.min(0.75, bg.card_opacity)})`
-      : `rgba(255, 255, 255, ${bg.card_opacity})`
-    : auraSurf === 'pure'
+  const stageCardBg =
+    auraSurf === 'pure'
       ? 'transparent'
-      : auraPalette.veil;
+      : hasCustomBg
+        ? textTone === 'light'
+          ? `rgba(10, 16, 28, ${Math.min(0.62, bg.card_opacity * 0.68).toFixed(2)})`
+          : `rgba(255, 255, 255, ${Math.min(0.72, bg.card_opacity * 0.72).toFixed(2)})`
+        : auraPalette.veil;
   const stageFg = hasCustomBg ? (textTone === 'light' ? '#F8FAFC' : '#0F172A') : auraPalette.ink;
   const barBg = hasCustomBg
     ? textTone === 'light'
@@ -1201,7 +1226,7 @@ export function LayoutTab({
             width: `${gr.width}px`,
             height: `${gr.height}px`,
             borderRadius: '8px',
-            border: `1px dashed ${previewTheme === 'dark' ? 'rgba(148,163,184,0.16)' : 'rgba(100,116,139,0.22)'}`,
+            border: `1px dashed ${drag ? 'rgba(148,163,184,0.22)' : 'rgba(148,163,184,0.10)'}`,
             pointerEvents: 'none',
           }}
         />,
@@ -1304,7 +1329,17 @@ export function LayoutTab({
               options={['浅色', '深色']}
               value={previewTheme === 'dark' ? 1 : 0}
               size="sm"
-              onChange={(i) => setPreviewTheme(i === 1 ? 'dark' : 'light')}
+              onChange={(i) => {
+                previewThemeTouchedRef.current = true;
+                const next = i === 1 ? 'dark' : 'light';
+                setPreviewTheme(next);
+                if (hasCustomBg) {
+                  updateBackground({ type: 'theme' });
+                }
+                if (auraMood !== 'auto') {
+                  onUpdateAura({ aura_mood: 'auto' });
+                }
+              }}
               aria-label="画布预览主题"
             />
           </div>
@@ -1312,12 +1347,26 @@ export function LayoutTab({
 
         <div className="seg-stack" style={{ marginTop: '12px' }}>
           <div className="seg-box">
-            <span className="seg-box-label">Aura 光场氛围</span>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+              <span className="seg-box-label">Aura 光场氛围</span>
+              {hasCustomBg && (
+                <span style={{ fontSize: '11px', color: 'var(--warn)', fontWeight: 600 }}>
+                  当前为自定义背景（点选氛围可切回光场）
+                </span>
+              )}
+            </div>
             <GlassSegmented
               options={AURA_MOOD_OPTIONS.map((o) => o.shortLabel)}
               value={Math.max(0, AURA_MOOD_OPTIONS.findIndex((o) => o.id === auraMood))}
               size="sm"
-              onChange={(i) => onUpdateAura({ aura_mood: AURA_MOOD_OPTIONS[i].id })}
+              onChange={(i) => {
+                const nextMood = AURA_MOOD_OPTIONS[i].id;
+                onUpdateAura({ aura_mood: nextMood });
+                if (bg.type !== 'theme') {
+                  updateBackground({ type: 'theme' });
+                  onToast('已切回 Aura 光场背景（点击“保存并推送”同步到音箱）');
+                }
+              }}
               aria-label="Aura 光场氛围"
             />
           </div>
@@ -1505,27 +1554,28 @@ export function LayoutTab({
                 return (
                   <div
                     key={w.id}
-                    className={`canvas-widget ${isSelected ? 'selected' : ''}`}
+                    className={`canvas-widget ${w.type === 'mascot' ? 'canvas-widget-mascot' : ''} ${isSelected ? 'selected' : ''}`}
                     style={{
                       left: `${rect.left}px`,
                       top: `${rect.top}px`,
                       width: `${rect.width}px`,
                       height: `${rect.height}px`,
-                      borderRadius: '18px',
-                      padding:
-                        w.type === 'mascot'
-                          ? '6px'
-                          : w.type === 'quick_actions'
-                            ? '4px 6px'
-                            : w.type === 'weather' && rect.height < 92 && rect.width >= 360
-                              ? '6px 14px'
-                              : isPlain
-                                ? '2px 4px'
-                                : '10px 14px',
+                      borderRadius: '20px',
+                      padding: isPlain
+                        ? '0'
+                        : w.type === 'weather' && rect.height < 92 && rect.width >= 360
+                          ? '6px 14px'
+                          : w.type === 'mini_bar'
+                            ? '6px 12px'
+                            : w.type === 'note'
+                              ? '6px 10px'
+                              : '10px 14px',
                       background: isPlain ? 'transparent' : stageCardBg,
                       border: isSelected
                         ? '2px solid #007AFF'
-                        : '1px dashed rgba(148,163,184,0.18)',
+                        : drag
+                          ? '1px dashed rgba(148,163,184,0.22)'
+                          : '0',
                       color: stageFg,
                       textShadow: hasCustomBg && isPlain && textTone === 'light' ? '0 2px 10px rgba(0,0,0,0.45)' : undefined,
                       zIndex: isActive ? 10 : isSelected ? 6 : 2,
@@ -1579,8 +1629,8 @@ export function LayoutTab({
                     left: 0,
                     bottom: 0,
                     width: '800px',
-                    height: '66px',
-                    padding: '5px 14px 15px',
+                    height: '62px',
+                    padding: '4px 24px 12px 24px',
                     background: barBg,
                     display: 'flex',
                     alignItems: 'center',
@@ -1792,7 +1842,13 @@ export function LayoutTab({
                 max={1}
                 step={0.05}
                 value={bg.card_opacity}
-                onChange={(val) => updateBackground({ card_opacity: Number(val.toFixed(2)) })}
+                onChange={(val) => {
+                  updateBackground({ card_opacity: Number(val.toFixed(2)) });
+                  if (auraSurf === 'pure') {
+                    onUpdateAura({ aura_surf: 'veil' });
+                    onToast('已切换为「极淡雾面」以显示卡片底色');
+                  }
+                }}
                 aria-label="卡片不透明度"
               />
             </div>
