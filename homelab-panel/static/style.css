@@ -152,9 +152,9 @@ body.mood-aurora {
   --warn: #FBBF24;
   --err: #F87171;
   --sun: #FCD34D;
-  --halo-1: rgba(56, 189, 248, 0.34);
-  --halo-2: rgba(45, 212, 191, 0.18);
-  --vignette: rgba(6, 12, 24, 0.28);
+  --halo-1: rgba(56, 189, 248, 0.24);
+  --halo-2: rgba(45, 212, 191, 0.12);
+  --vignette: rgba(6, 12, 24, 0.16);
   --fade-bg: rgba(11, 22, 40, 0.92);
 }
 
@@ -182,9 +182,9 @@ body.mood-porcelain {
   --warn: #D97706;
   --err: #DC2626;
   --sun: #D97706;
-  --halo-1: rgba(56, 189, 248, 0.24);
-  --halo-2: rgba(251, 191, 36, 0.18);
-  --vignette: rgba(15, 23, 42, 0.14);
+  --halo-1: rgba(56, 189, 248, 0.16);
+  --halo-2: rgba(251, 191, 36, 0.10);
+  --vignette: rgba(15, 23, 42, 0.10);
   --fade-bg: rgba(255, 255, 255, 0.90);
 }
 
@@ -212,9 +212,9 @@ body.mood-nebula {
   --warn: #FBBF24;
   --err: #FB7185;
   --sun: #FDE68A;
-  --halo-1: rgba(168, 85, 247, 0.34);
-  --halo-2: rgba(96, 165, 250, 0.22);
-  --vignette: rgba(8, 7, 18, 0.30);
+  --halo-1: rgba(168, 85, 247, 0.24);
+  --halo-2: rgba(96, 165, 250, 0.13);
+  --vignette: rgba(8, 7, 18, 0.18);
   --fade-bg: rgba(14, 12, 30, 0.92);
 }
 
@@ -241,9 +241,9 @@ body.mood-dusk {
   --warn: #FBBF24;
   --err: #FB7185;
   --sun: #FDE68A;
-  --halo-1: rgba(251, 146, 60, 0.34);
-  --halo-2: rgba(251, 191, 36, 0.18);
-  --vignette: rgba(20, 12, 12, 0.30);
+  --halo-1: rgba(251, 146, 60, 0.24);
+  --halo-2: rgba(251, 191, 36, 0.12);
+  --vignette: rgba(20, 12, 12, 0.18);
   --fade-bg: rgba(34, 23, 22, 0.92);
 }
 
@@ -264,9 +264,9 @@ body.mode-custom.has-custom-bg.bg-tone-light {
   --warn: #FCD34D;
   --err: #FCA5A5;
   --sun: #FDE68A;
-  --halo-1: rgba(56, 189, 248, 0.36);
-  --halo-2: rgba(45, 212, 191, 0.20);
-  --vignette: rgba(6, 12, 24, 0.28);
+  --halo-1: rgba(56, 189, 248, 0.22);
+  --halo-2: rgba(45, 212, 191, 0.11);
+  --vignette: rgba(6, 12, 24, 0.14);
   --fade-bg: rgba(10, 16, 28, 0.90);
 }
 body.mode-custom.has-custom-bg.bg-tone-dark {
@@ -285,9 +285,9 @@ body.mode-custom.has-custom-bg.bg-tone-dark {
   --warn: #D97706;
   --err: #DC2626;
   --sun: #D97706;
-  --halo-1: rgba(56, 189, 248, 0.24);
-  --halo-2: rgba(251, 191, 36, 0.18);
-  --vignette: rgba(15, 23, 42, 0.14);
+  --halo-1: rgba(56, 189, 248, 0.16);
+  --halo-2: rgba(251, 191, 36, 0.10);
+  --vignette: rgba(15, 23, 42, 0.10);
   --fade-bg: rgba(255, 255, 255, 0.92);
 }
 
@@ -447,12 +447,20 @@ body.view-main.mode-custom.custom-full .bar {
 }
 .halo-bloom {
   position: absolute;
-  top: -16px;
-  left: -16px;
-  right: -16px;
-  bottom: -16px;
+  top: -44px;
+  left: -44px;
+  right: -44px;
+  bottom: -44px;
   border-radius: 50%;
-  background: radial-gradient(circle, var(--halo-1) 0%, var(--halo-2) 48%, transparent 72%);
+  background: radial-gradient(
+    circle at center,
+    var(--halo-1) 0%,
+    var(--halo-1) 34%,
+    var(--halo-2) 50%,
+    rgba(0, 0, 0, 0) 68%,
+    transparent 100%
+  );
+  opacity: 0.72;
   pointer-events: none;
   -webkit-animation: haloBreathe 5.5s ease-in-out infinite;
   animation: haloBreathe 5.5s ease-in-out infinite;
@@ -471,7 +479,7 @@ body.state-speaking .halo-bloom {
   border-radius: 50%;
   overflow: hidden;
   background: #F4F3F0;
-  box-shadow: 0 0 0 6px var(--veil), 0 0 40px var(--halo-1), 0 18px 36px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.18), 0 0 22px var(--halo-2), 0 0 54px var(--halo-1);
 }
 .mascot-stage::after,
 .cw-mascot-stage::after {
@@ -482,7 +490,7 @@ body.state-speaking .halo-bloom {
   right: 0;
   bottom: 0;
   border-radius: 50%;
-  box-shadow: inset 0 0 28px var(--vignette);
+  box-shadow: inset 0 0 16px var(--vignette);
   pointer-events: none;
   z-index: 2;
 }
@@ -1657,6 +1665,7 @@ body.surf-veil .cw-card-plain {
   align-items: center;
   -webkit-justify-content: center;
   justify-content: center;
+  overflow: visible;
 }
 .cw-mascot-horiz {
   display: -webkit-flex;
