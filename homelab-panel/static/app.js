@@ -10,6 +10,10 @@
   var lastBarSig = "";
   var currentThemeEff = "";
   var currentThemeMode = "auto";
+  var auraMoodPref = "auto"; // auto | aurora | porcelain | nebula | dusk
+  var auraSurfPref = "pure"; // pure | veil (default: pure borderless)
+  var auraFontPref = "thin"; // thin | geo | mono (default: thin Outfit 200)
+  var AURA_STORE_KEY = "lx04_aura_prefs_v1";
   var currentMascotState = "idle";
   var currentMascotName = "Muse";
   var currentMascotIdleUrl = "/media/mascot/idle";
@@ -40,14 +44,115 @@
   var voiceFontIdx = 1;
 
   var ICONS = {
-    sun: '<svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="10" fill="#F59E0B"></circle><g stroke="#F59E0B" stroke-width="3.4" stroke-linecap="round"><line x1="24" y1="4" x2="24" y2="9"></line><line x1="24" y1="39" x2="24" y2="44"></line><line x1="4" y1="24" x2="9" y2="24"></line><line x1="39" y1="24" x2="44" y2="24"></line><line x1="9.8" y1="9.8" x2="13.4" y2="13.4"></line><line x1="34.6" y1="34.6" x2="38.2" y2="38.2"></line><line x1="38.2" y1="9.8" x2="34.6" y2="13.4"></line><line x1="13.4" y1="34.6" x2="9.8" y2="38.2"></line></g></svg>',
-    partly: '<svg viewBox="0 0 48 48" fill="none"><circle cx="20" cy="18" r="8" fill="#F59E0B"></circle><path d="M18 35h18a7 7 0 0 0 1-13.9A9 9 0 0 0 19.8 20a6 6 0 0 0-1.8 15z" fill="#94A3B8"></path></svg>',
-    cloud: '<svg viewBox="0 0 48 48" fill="none"><path d="M14 35h21a8 8 0 0 0 1.2-15.9A10 10 0 0 0 16.5 18a7 7 0 0 0-2.5 17z" fill="#94A3B8"></path></svg>',
-    fog: '<svg viewBox="0 0 48 48" fill="none"><g stroke="#94A3B8" stroke-width="4" stroke-linecap="round"><line x1="8" y1="18" x2="40" y2="18"></line><line x1="12" y1="26" x2="36" y2="26"></line><line x1="8" y1="34" x2="40" y2="34"></line></g></svg>',
-    rain: '<svg viewBox="0 0 48 48" fill="none"><path d="M14 27h21a7 7 0 0 0 1-13.9A9 9 0 0 0 18 12a6 6 0 0 0-4 15z" fill="#64748B"></path><g stroke="#3B82F6" stroke-width="3.2" stroke-linecap="round"><line x1="16" y1="32" x2="14" y2="40"></line><line x1="25" y1="32" x2="23" y2="40"></line><line x1="34" y1="32" x2="32" y2="40"></line></g></svg>',
-    snow: '<svg viewBox="0 0 48 48" fill="none"><path d="M14 27h21a7 7 0 0 0 1-13.9A9 9 0 0 0 18 12a6 6 0 0 0-4 15z" fill="#94A3B8"></path><circle cx="17" cy="35" r="2.6" fill="#60A5FA"></circle><circle cx="25" cy="39" r="2.6" fill="#60A5FA"></circle><circle cx="33" cy="35" r="2.6" fill="#60A5FA"></circle></svg>',
-    storm: '<svg viewBox="0 0 48 48" fill="none"><path d="M14 26h21a7 7 0 0 0 1-13.9A9 9 0 0 0 18 11a6 6 0 0 0-4 15z" fill="#475569"></path><polygon points="25,27 18,36 24,36 21,44 31,33 25,33" fill="#FBBF24"></polygon></svg>'
+    sun: '<svg viewBox="0 0 24 24" fill="none" stroke="#F59E0B" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4.5" fill="#F59E0B" fill-opacity="0.22"></circle><path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"></path></svg>',
+    partly: '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.5" cy="9" r="3.8" stroke="#F59E0B" fill="#F59E0B" fill-opacity="0.22"></circle><path d="M9 18h8.5a3.5 3.5 0 0 0 .5-6.95A4.5 4.5 0 0 0 9.6 10.6 3.5 3.5 0 0 0 9 18z" stroke="#94A3B8" fill="#94A3B8" fill-opacity="0.20"></path></svg>',
+    cloud: '<svg viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 18h9.5a4 4 0 0 0 .6-7.95A5 5 0 0 0 8.3 9.2 3.8 3.8 0 0 0 7.5 18z" fill="#94A3B8" fill-opacity="0.18"></path></svg>',
+    fog: '<svg viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linecap="round"><line x1="4" y1="9" x2="20" y2="9"></line><line x1="6" y1="13" x2="18" y2="13"></line><line x1="4" y1="17" x2="20" y2="17"></line></svg>',
+    rain: '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 14h9.5a3.5 3.5 0 0 0 .5-6.95A4.5 4.5 0 0 0 8.6 6.6 3.2 3.2 0 0 0 7 14z" stroke="#94A3B8" fill="#94A3B8" fill-opacity="0.16"></path><line x1="8.5" y1="17" x2="7.5" y2="20.5" stroke="#38BDF8"></line><line x1="12.5" y1="17" x2="11.5" y2="20.5" stroke="#38BDF8"></line><line x1="16.5" y1="17" x2="15.5" y2="20.5" stroke="#38BDF8"></line></svg>',
+    snow: '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 14h9.5a3.5 3.5 0 0 0 .5-6.95A4.5 4.5 0 0 0 8.6 6.6 3.2 3.2 0 0 0 7 14z" stroke="#94A3B8" fill="#94A3B8" fill-opacity="0.16"></path><circle cx="8.5" cy="18" r="1.2" fill="#60A5FA"></circle><circle cx="12.5" cy="20" r="1.2" fill="#60A5FA"></circle><circle cx="16.5" cy="18" r="1.2" fill="#60A5FA"></circle></svg>',
+    storm: '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 13.5h9.5a3.5 3.5 0 0 0 .5-6.95A4.5 4.5 0 0 0 8.6 6.2 3.2 3.2 0 0 0 7 13.5z" stroke="#94A3B8" fill="#94A3B8" fill-opacity="0.18"></path><polygon points="13,13.5 9.5,18 12.2,18 11,22 15.5,16.5 12.8,16.5" fill="#FBBF24"></polygon></svg>'
   };
+
+  var UI_ICONS = {
+    mic: '<svg class="ui-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"></rect><path d="M5.5 10.5a6.5 6.5 0 0 0 13 0M12 17v4M8.5 21h7"></path></svg>',
+    stop: '<svg class="ui-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2.5"></rect></svg>',
+    lock: '<svg class="ui-ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V7.5a4 4 0 0 1 8 0V11"></path></svg>',
+    unlock: '<svg class="ui-ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V7.5a4 4 0 0 1 7.6-1.5"></path></svg>'
+  };
+
+  function loadAuraPrefs() {
+    try {
+      if (!window.localStorage) return;
+      var raw = window.localStorage.getItem(AURA_STORE_KEY);
+      if (!raw) return;
+      var p = JSON.parse(raw);
+      if (p.mood === "auto" || p.mood === "aurora" || p.mood === "porcelain" || p.mood === "nebula" || p.mood === "dusk") {
+        auraMoodPref = p.mood;
+      }
+      if (p.surf === "pure" || p.surf === "veil") {
+        auraSurfPref = p.surf;
+      }
+      if (p.font === "thin" || p.font === "geo" || p.font === "mono") {
+        auraFontPref = p.font;
+      }
+    } catch (e) {}
+  }
+
+  function saveAuraPrefs() {
+    try {
+      if (window.localStorage) {
+        window.localStorage.setItem(AURA_STORE_KEY, JSON.stringify({
+          mood: auraMoodPref,
+          surf: auraSurfPref,
+          font: auraFontPref
+        }));
+      }
+    } catch (e) {}
+  }
+
+  function effectiveMood() {
+    if (auraMoodPref === "auto") {
+      return (currentThemeEff === "dark") ? "aurora" : "porcelain";
+    }
+    return auraMoodPref;
+  }
+
+  function syncAuraButtons() {
+    var i, btns, val;
+    btns = document.querySelectorAll("[data-aura-mood]");
+    for (i = 0; i < btns.length; i++) {
+      val = btns[i].getAttribute("data-aura-mood");
+      btns[i].className = "ctrl-btn cc-sm" + (val === auraMoodPref ? " active" : "");
+    }
+    btns = document.querySelectorAll("[data-aura-surf]");
+    for (i = 0; i < btns.length; i++) {
+      val = btns[i].getAttribute("data-aura-surf");
+      btns[i].className = "ctrl-btn cc-sm" + (val === auraSurfPref ? " active" : "");
+    }
+    btns = document.querySelectorAll("[data-aura-font]");
+    for (i = 0; i < btns.length; i++) {
+      val = btns[i].getAttribute("data-aura-font");
+      btns[i].className = "ctrl-btn cc-sm" + (val === auraFontPref ? " active" : "");
+    }
+  }
+
+  function setClockNodes(node, timeStr) {
+    if (!node) return;
+    var s = String(timeStr || "--:--");
+    var parts = s.split(":");
+    if (parts.length === 2) {
+      node.innerHTML = '<span class="clk-h">' + escapeHtml(parts[0]) + '</span><span class="clk-sep">:</span><span class="clk-m">' + escapeHtml(parts[1]) + '</span>';
+    } else {
+      setText(node, s);
+    }
+  }
+
+  function updateTempRangeDot(dotEl, temp, low, high) {
+    if (!dotEl) return;
+    var t = parseFloat(temp);
+    var lo = parseFloat(low);
+    var hi = parseFloat(high);
+    if (isNaN(t) || isNaN(lo) || isNaN(hi) || hi <= lo) {
+      dotEl.style.left = "50%";
+      return;
+    }
+    var pct = ((t - lo) / (hi - lo)) * 100;
+    if (pct < 6) pct = 6;
+    if (pct > 94) pct = 94;
+    dotEl.style.left = pct.toFixed(1) + "%";
+  }
+
+  function setBargeButton(iconKey, labelText) {
+    var icEl = el("btn-voice-barge-ic");
+    var lblEl = el("btn-voice-barge-lbl");
+    if (icEl && UI_ICONS[iconKey]) icEl.innerHTML = UI_ICONS[iconKey];
+    if (lblEl) setText(lblEl, labelText);
+  }
+
+  function setReplayLabel(text) {
+    var lblEl = el("btn-voice-replay-lbl");
+    if (lblEl) setText(lblEl, text);
+  }
 
   var ALL_VID_IDS = ["main-vid", "living-vid", "custom-vid", "voice-vid"];
   var ALL_IMG_IDS = ["main-img", "living-img", "custom-img", "voice-img"];
@@ -55,13 +160,16 @@
   function setVoiceLocked(on) {
     voiceReadingLocked = !!on;
     var lockBtn = el("btn-voice-lock");
+    var lockIc = el("btn-voice-lock-ic");
+    var lockLbl = el("btn-voice-lock-lbl");
     var hint = el("voice-foot-hint");
     if (lockBtn) {
-      setText(lockBtn, voiceReadingLocked ? "🔒 已锁定阅读" : "🔓 自动返回");
+      if (lockIc) lockIc.innerHTML = voiceReadingLocked ? UI_ICONS.lock : UI_ICONS.unlock;
+      setText(lockLbl || lockBtn, voiceReadingLocked ? "已锁定阅读" : "自动返回");
       lockBtn.className = "voice-mini-chip" + (voiceReadingLocked ? " is-active" : "");
     }
     if (hint) {
-      setText(hint, voiceReadingLocked ? "已暂停自动返回 · 读完点左下角「返回桌面」" : "上下滑动阅读全文 · 滑动后自动暂停倒计时");
+      setText(hint, voiceReadingLocked ? "已暂停自动返回 · 读完点返回桌面" : "上下滑动阅读自动锁定");
     }
   }
 
@@ -94,16 +202,16 @@
     if (!chip) return;
     var cls = "voice-mini-chip";
     if (src === "realtime") {
-      setText(chip, "🔊 实时原声");
+      setText(chip, "实时原声");
       cls += " is-active";
     } else if (src === "muse_tts") {
-      setText(chip, "🔊 Muse 原声");
+      setText(chip, "Muse 原声");
       cls += " is-active";
     } else if (src === "edge_tts") {
-      setText(chip, "🔊 语音播报");
+      setText(chip, "语音播报");
       cls += " is-active";
     } else {
-      setText(chip, "🎙 待机就绪");
+      setText(chip, "待机就绪");
     }
     chip.className = cls;
   }
@@ -270,12 +378,17 @@
         extra += " has-custom-bg bg-tone-" + currentCustomTone;
       }
     }
+    var effMood = effectiveMood();
     document.body.className =
       "theme-" + (currentThemeEff || "light") +
+      " mood-" + effMood +
+      " surf-" + auraSurfPref +
+      " font-" + auraFontPref +
       " state-" + (currentMascotState || "idle") +
       " view-" + currentView +
       " mode-" + (currentDisplayMode || "desk") +
       extra;
+    syncAuraButtons();
   }
 
   var BAR_ICONS = {
@@ -728,12 +841,14 @@
     }
     var cardAlpha = (typeof bg.card_opacity === "number") ? clampNum(bg.card_opacity, 0.35, 1.0) : 0.82;
     var cardBgStyle = "";
-    if (hasCustomBg) {
+    if (hasCustomBg && auraSurfPref === "veil") {
       if (tone === "light") {
-        cardBgStyle = "background:rgba(15,23,42," + cardAlpha.toFixed(2) + ");border:1.5px solid rgba(255,255,255,0.18);";
+        cardBgStyle = "background:rgba(10,16,28," + Math.min(0.62, cardAlpha * 0.68).toFixed(2) + ");border:0;";
       } else {
-        cardBgStyle = "background:rgba(255,255,255," + cardAlpha.toFixed(2) + ");border:1.5px solid rgba(15,23,42,0.12);";
+        cardBgStyle = "background:rgba(255,255,255," + Math.min(0.72, cardAlpha * 0.72).toFixed(2) + ");border:0;";
       }
+    } else if (hasCustomBg && auraSurfPref === "pure") {
+      cardBgStyle = "background:transparent;border:0;";
     }
 
     var widgets = layout.widgets || [];
@@ -831,6 +946,7 @@
           var tempSz = Math.round(clampNum(Math.min(r.height * 0.44, r.width * 0.13), 22, 62) * fs);
           var condSz = Math.round(clampNum(tempSz * 0.42, 13, 24));
           var metaSz = Math.round(clampNum(tempSz * 0.34, 11, 18));
+          var showRange = (r.height >= 108 && r.width >= 260);
           var showDetail = (r.height >= 92 && r.width >= 280);
           var showAqi = (r.width >= 240);
           html += '<div class="cw-card" style="' + styleCard + '">';
@@ -840,7 +956,7 @@
           html += '<div class="cw-w-right">';
           html += '<div class="cw-w-top">';
           html += '<span class="cw-w-cond" data-cw="w-cond" style="font-size:' + condSz + 'px">--</span>';
-          if (r.width >= 300) {
+          if (r.width >= 300 && !showRange) {
             html += '<span class="cw-w-hl" data-cw="w-hl" style="font-size:' + metaSz + 'px">--/--</span>';
           }
           if (showAqi) {
@@ -850,26 +966,44 @@
           if (showDetail) {
             html += '<div class="cw-w-detail" data-cw="w-detail" data-cw-w="' + r.width + '" style="font-size:' + metaSz + 'px">加载天气数据…</div>';
           }
-          html += '</div></div></div>';
+          html += '</div></div>';
+          if (showRange) {
+            html += '<div class="cw-w-range-row"><span class="cw-w-range-val" data-cw="w-low">--°</span><div class="temp-range-track"><div class="temp-range-fill"></div><div class="temp-range-dot" data-cw="w-range-dot" style="left:50%"></div></div><span class="cw-w-range-val" data-cw="w-high">--°</span></div>';
+          }
+          html += '</div>';
         }
       } else if (t === "mascot") {
-        var showRemind = (r.height >= 220 && r.width >= 210);
-        var reserveH = showRemind ? 72 : ((r.height >= 160) ? 44 : 18);
-        var stageSz = Math.round(clampNum(Math.min(r.width - 20, r.height - reserveH), 72, 270));
-        var pillSz = Math.round(clampNum(15 * fs, 12, 20));
-        var remSz = Math.round(clampNum(13 * fs, 11, 17));
-        html += '<div class="cw-card cw-card-plain cw-card-mascot" style="' + stylePos + '">';
-        html += '<div class="cw-mascot-stage" id="custom-stage" style="width:' + stageSz + 'px;height:' + stageSz + 'px">';
-        html += '<img class="mascot-media mascot-img" id="custom-img" src="' + escapeHtml(currentMascotIdleUrl) + '" alt="' + escapeHtml(currentMascotName) + '">';
-        html += '<video class="mascot-media mascot-vid" id="custom-vid" muted="muted" playsinline="playsinline" disableRemotePlayback="disableRemotePlayback" preload="auto"></video>';
-        html += '</div>';
-        if (r.height >= 160) {
-          html += '<div class="cw-mascot-pill" style="font-size:' + pillSz + 'px"><span class="dot dot-green" data-cw="m-dot"></span><span data-cw="m-text">' + escapeHtml(currentMascotName) + '在线</span></div>';
+        var isHorizMascot = (r.height < 116 && r.width >= 220);
+        if (isHorizMascot) {
+          var hSz = Math.round(clampNum(r.height - 18, 48, 86));
+          html += '<div class="cw-card cw-card-plain" style="' + stylePos + '"><div class="cw-mascot-horiz">';
+          html += '<div class="cw-mascot-stage" id="custom-stage" style="width:' + hSz + 'px;height:' + hSz + 'px">';
+          html += '<img class="mascot-media mascot-img" id="custom-img" src="' + escapeHtml(currentMascotIdleUrl) + '" alt="' + escapeHtml(currentMascotName) + '">';
+          html += '<video class="mascot-media mascot-vid" id="custom-vid" muted="muted" playsinline="playsinline" disableRemotePlayback="disableRemotePlayback" preload="auto"></video>';
+          html += '</div>';
+          html += '<div class="cw-mascot-horiz-meta"><div class="cw-mascot-horiz-title"><span class="dot dot-green" data-cw="m-dot"></span><span data-cw="m-text">' + escapeHtml(currentMascotName) + '在线</span></div>';
+          html += '<div class="cw-mascot-horiz-sub" data-cw="m-remind">喊「你好缪斯 / Hey Muse」</div></div>';
+          html += '</div></div>';
+        } else {
+          var showRemind = (r.height >= 220 && r.width >= 210);
+          var reserveH = showRemind ? 72 : ((r.height >= 160) ? 44 : 18);
+          var stageSz = Math.round(clampNum(Math.min(r.width - 24, r.height - reserveH), 72, 250));
+          var pillSz = Math.round(clampNum(14 * fs, 12, 19));
+          var remSz = Math.round(clampNum(12.5 * fs, 11, 16));
+          html += '<div class="cw-card cw-card-plain cw-card-mascot" style="' + stylePos + '">';
+          html += '<div class="halo-stage" style="width:' + (stageSz + 22) + 'px;height:' + (stageSz + 22) + 'px"><div class="halo-bloom"></div>';
+          html += '<div class="cw-mascot-stage" id="custom-stage" style="width:' + stageSz + 'px;height:' + stageSz + 'px">';
+          html += '<img class="mascot-media mascot-img" id="custom-img" src="' + escapeHtml(currentMascotIdleUrl) + '" alt="' + escapeHtml(currentMascotName) + '">';
+          html += '<video class="mascot-media mascot-vid" id="custom-vid" muted="muted" playsinline="playsinline" disableRemotePlayback="disableRemotePlayback" preload="auto"></video>';
+          html += '</div></div>';
+          if (r.height >= 160) {
+            html += '<div class="cw-mascot-pill" style="font-size:' + pillSz + 'px"><span class="dot dot-green" data-cw="m-dot"></span><span data-cw="m-text">' + escapeHtml(currentMascotName) + '在线</span></div>';
+          }
+          if (showRemind) {
+            html += '<div class="cw-mascot-remind" data-cw="m-remind" style="font-size:' + remSz + 'px">喊「你好缪斯 / Hey Muse」</div>';
+          }
+          html += '</div>';
         }
-        if (showRemind) {
-          html += '<div class="cw-mascot-remind" data-cw="m-remind" style="font-size:' + remSz + 'px">喊「嘿缪斯 / Hey Muse」</div>';
-        }
-        html += '</div>';
       } else if (t === "network") {
         var nTitleSz = Math.round(clampNum(15 * fs, 12, 20));
         var nCoef = (r.width < 220) ? 0.076 : 0.088;
@@ -919,19 +1053,23 @@
         var isGrid3 = (isGrid && qBtns.length === 5);
         var qCls = isCol ? "cw-actions-col" : (isGrid ? ("cw-actions-grid" + (isGrid3 ? " cw-actions-grid-3" : "")) : "cw-actions-row");
         var perW = isCol ? r.width : (isGrid ? (r.width / 2) : (r.width / qBtns.length));
-        var showIcon = (perW >= 82);
-        var actSz = Math.round(clampNum((isCol ? 16 : (perW < 76 ? 13 : 16)) * fs, 12, 20));
+        var iconOnly = (!isCol && perW < 64);
+        var showIcon = (iconOnly || perW >= 82);
+        var actSz = Math.round(clampNum((isCol ? 15 : (perW < 76 ? 12.5 : 14)) * fs, 12, 18));
         html += '<div class="cw-card cw-card-plain cw-card-actions" style="' + stylePos + '">';
         html += '<div class="' + qCls + '" style="font-size:' + actSz + 'px">';
         var qi;
         for (qi = 0; qi < qBtns.length; qi++) {
           var bid = qBtns[qi];
           var isPri = (bid === "ask" || bid === "voice_live");
-          html += '<button class="cw-act-btn' + (isPri ? ' cw-act-primary' : '') + '" type="button" data-cw-bar-act="' + escapeHtml(bid) + '">';
+          var bCls = 'cw-act-btn' + (isPri ? ' cw-act-primary' : '') + (iconOnly ? ' cw-act-icon-only' : '');
+          html += '<button class="' + bCls + '" type="button" data-cw-bar-act="' + escapeHtml(bid) + '" aria-label="' + escapeHtml(getBarLabel(bid)) + '">';
           if (showIcon) {
             html += (BAR_ICONS[bid] || "");
           }
-          html += '<span data-cw="bar-lbl-' + escapeHtml(bid) + '">' + escapeHtml(getBarLabel(bid)) + '</span>';
+          if (!iconOnly) {
+            html += '<span data-cw="bar-lbl-' + escapeHtml(bid) + '">' + escapeHtml(getBarLabel(bid)) + '</span>';
+          }
           html += '</button>';
         }
         html += '</div></div>';
@@ -1002,7 +1140,7 @@
       }
     }
 
-    setAllCw("clock-time", function (node) { setText(node, d.time); });
+    setAllCw("clock-time", function (node) { setClockNodes(node, d.time); });
     setAllCw("clock-week", function (node) { setText(node, d.weekday + " " + compactDate(d.date)); });
     setAllCw("clock-sub", function (node) { setText(node, subText); });
     setAllCw("date-main", function (node) { setText(node, d.date + " " + d.weekday); });
@@ -1016,6 +1154,9 @@
     setAllCw("w-temp", function (node) { setText(node, tempStr); });
     setAllCw("w-cond", function (node) { setText(node, w.condition || "--"); });
     setAllCw("w-hl", function (node) { setText(node, hlStr); });
+    setAllCw("w-low", function (node) { setText(node, (w.low !== undefined ? w.low : "--") + "°"); });
+    setAllCw("w-high", function (node) { setText(node, (w.high !== undefined ? w.high : "--") + "°"); });
+    setAllCw("w-range-dot", function (node) { updateTempRangeDot(node, w.temp, w.low, w.high); });
     setAllCw("w-aqi", function (node) {
       setText(node, aqiShort);
       node.className = "cw-w-aqi aqi-" + aqiTone;
@@ -1089,7 +1230,7 @@
     if (nextName !== currentMascotName) {
       currentMascotName = nextName;
       document.title = "LX04 · " + currentMascotName;
-      if (el("l-btn-voice")) setText(el("l-btn-voice"), currentMascotName);
+      if (el("l-btn-voice")) el("l-btn-voice").innerHTML = UI_ICONS.mic + '<span>' + escapeHtml(currentMascotName) + '</span>';
       if (window.LX04Bridge && window.LX04Bridge.syncMascotName) {
         try { window.LX04Bridge.syncMascotName(currentMascotName); } catch (e) {}
       }
@@ -1117,8 +1258,8 @@
         dressChip.setAttribute("data-ask", "帮我总结今天" + currentCity + "穿衣建议，一句话");
       }
     }
-    setText(el("clock-time"), d.time);
-    setText(el("living-clock"), d.time);
+    setClockNodes(el("clock-time"), d.time);
+    setClockNodes(el("living-clock"), d.time);
     setText(el("clock-week"), d.weekday + " " + compactDate(d.date));
     var subText = (d.lunar ? (d.lunar + " · ") : "") + d.city;
     setText(el("clock-sub"), subText);
@@ -1146,6 +1287,9 @@
     setText(el("living-w-cond"), w.condition || "--");
     setText(el("weather-hl"), hlStr);
     setText(el("living-w-hl"), hlStr);
+    setText(el("weather-low"), (w.low !== undefined ? w.low : "--") + "°");
+    setText(el("weather-high"), (w.high !== undefined ? w.high : "--") + "°");
+    updateTempRangeDot(el("weather-range-dot"), w.temp, w.low, w.high);
 
     var aqiEl = el("weather-aqi");
     setText(aqiEl, aqiShort);
@@ -1190,10 +1334,24 @@
     // Details
     var svcs = h.services || {};
     var svcHtml = "";
+    var svcTotal = 0;
+    var svcOk = 0;
     for (var sName in svcs) {
       if (svcs.hasOwnProperty(sName)) {
+        svcTotal += 1;
+        if (svcs[sName]) svcOk += 1;
         svcHtml += '<div class="svc-item"><span class="dot ' + (svcs[sName] ? "dot-green" : "dot-red") + '"></span><span>' + escapeHtml(sName) + '</span></div>';
       }
+    }
+    if (el("lab-svc-summary")) {
+      setText(el("lab-svc-summary"), svcTotal > 0 ? (svcOk + "/" + svcTotal + " 健康") : "待机");
+    }
+    if (el("details-sec-text")) {
+      var sec = d.security || {};
+      var secTxt = (sec.musegadget_restricted && sec.gadget_token_enabled)
+        ? "受限安全 · 仅 lx04.*"
+        : (sec.voice_ws_token_enabled ? "已启用令牌保护" : "可信局域网模式");
+      setText(el("details-sec-text"), secTxt);
     }
     el("svc-list").innerHTML = svcHtml;
     setText(el("lab-mem-detail"), "Homelab 内存：" + (h.mem_used || "--") + " / " + (h.mem_total || "--"));
@@ -1252,19 +1410,19 @@
     if (currentMascotState === "thinking") {
       setText(el("voice-head-title"), currentMascotName + "正在思考…");
       setVoiceReplyIfChanged("正在连接你的 Meta Muse，稍等几秒…", false);
-      setText(el("btn-voice-barge"), "⏹ 取消本次唤醒");
+      setBargeButton("stop", "取消本次唤醒");
     } else if (currentMascotState === "speaking") {
       setText(el("voice-head-title"), currentMascotName + "正在回答");
       setVoiceReplyIfChanged(m.reply || "", true);
-      setText(el("btn-voice-barge"), "🎙 打断继续说");
+      setBargeButton("mic", "打断继续说");
     } else if (currentMascotState === "listening") {
       setText(el("voice-head-title"), currentMascotName + "正在聆听…");
       setVoiceReplyIfChanged("请说话，我在认真听。\n\n你可以直接提问，或点击左下角随时返回桌面。", false);
-      setText(el("btn-voice-barge"), "⏹ 结束聆听");
+      setBargeButton("stop", "结束聆听");
     } else {
       setText(el("voice-head-title"), m.reply ? (currentMascotName + "回复") : ("想问" + currentMascotName + "什么？"));
       setVoiceReplyIfChanged(m.reply || (currentMascotName + "已就绪。"), false);
-      setText(el("btn-voice-barge"), "🎙 立即对话");
+      setBargeButton("mic", "立即对话");
     }
     updateAudioSourceChip(m.audio_source || "");
 
@@ -1383,6 +1541,41 @@
   bindFastTap(el("btn-theme-light"), function () { xhrJson("POST", "/api/theme", { mode: "light" }, poll); });
   bindFastTap(el("btn-theme-dark"), function () { xhrJson("POST", "/api/theme", { mode: "dark" }, poll); });
 
+  // Control center back & Aura on-device customization buttons
+  bindFastTap(el("btn-details-home"), function () { setView("main"); });
+  var auraMoodBtns = document.querySelectorAll("[data-aura-mood]");
+  for (var ami = 0; ami < auraMoodBtns.length; ami++) {
+    (function (btn) {
+      bindFastTap(btn, function () {
+        auraMoodPref = btn.getAttribute("data-aura-mood") || "auto";
+        saveAuraPrefs();
+        applyBodyClasses();
+      });
+    })(auraMoodBtns[ami]);
+  }
+  var auraSurfBtns = document.querySelectorAll("[data-aura-surf]");
+  for (var asi = 0; asi < auraSurfBtns.length; asi++) {
+    (function (btn) {
+      bindFastTap(btn, function () {
+        auraSurfPref = btn.getAttribute("data-aura-surf") || "pure";
+        saveAuraPrefs();
+        lastCustomLayoutSig = "";
+        applyBodyClasses();
+        poll();
+      });
+    })(auraSurfBtns[asi]);
+  }
+  var auraFontBtns = document.querySelectorAll("[data-aura-font]");
+  for (var afi = 0; afi < auraFontBtns.length; afi++) {
+    (function (btn) {
+      bindFastTap(btn, function () {
+        auraFontPref = btn.getAttribute("data-aura-font") || "thin";
+        saveAuraPrefs();
+        applyBodyClasses();
+      });
+    })(auraFontBtns[afi]);
+  }
+
   // Mascot animation preview buttons in Details
   var previewBtns = document.querySelectorAll("[data-preview]");
   for (var i = 0; i < previewBtns.length; i++) {
@@ -1479,7 +1672,7 @@
     bindFastTap(fontToggleBtn, function () {
       voiceFontIdx = (voiceFontIdx + 1) % voiceFontSizes.length;
       voiceReplyNode.style.fontSize = voiceFontSizes[voiceFontIdx] + "px";
-      setText(fontToggleBtn, voiceFontLabels[voiceFontIdx]);
+      setText(el("btn-voice-font-lbl") || fontToggleBtn, voiceFontLabels[voiceFontIdx]);
       updateVoiceScrollFade();
     });
   }
@@ -1493,18 +1686,18 @@
         clearTimeout(replayStatusTimer);
         replayStatusTimer = null;
       }
-      setText(replayBtn, "合成中…");
+      setReplayLabel("合成中…");
       xhrJson("POST", "/api/voice/replay", {}, function (err, res) {
         replayInFlight = false;
         if (err || !res || !res.ok) {
-          setText(replayBtn, "无可重播");
+          setReplayLabel("无可重播");
           replayStatusTimer = setTimeout(function () {
-            setText(replayBtn, "↻ 重播");
+            setReplayLabel("重播");
             replayStatusTimer = null;
           }, 1500);
           return;
         }
-        setText(replayBtn, "↻ 重播");
+        setReplayLabel("重播");
         poll();
       });
     }, { cooldownMs: 400 });
@@ -1532,6 +1725,8 @@
     }
   }
   window.addEventListener("resize", fitViewport);
+  loadAuraPrefs();
+  applyBodyClasses();
   fitViewport();
   renderBottomBar();
 

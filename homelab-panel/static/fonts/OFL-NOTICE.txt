@@ -1,0 +1,14 @@
+Bundled Display Numeral Font Subsets
+====================================
+
+The lightweight .woff2 files in this directory are ASCII/numeral subsets
+(0-9, A-Z, a-z, punctuation, °, ·, ↑, ↓) for offline rendering on Xiaomi
+LX04 (Android 8.1 WebView / Chrome 61):
+
+- outfit-200.woff2    : Outfit ExtraLight (200) — SIL Open Font License 1.1
+- outfit-400.woff2    : Outfit Regular (400)    — SIL Open Font License 1.1
+- jetbrains-300.woff2 : JetBrains Mono Light (300) — SIL Open Font License 1.1
+
+Upstream projects:
+- Outfit: https://github.com/Outfitio/Outfit-Fonts
+- JetBrains Mono: https://github.com/JetBrains/JetBrainsMono

@@ -4,76 +4,82 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=800, maximum-scale=1.0, user-scalable=no">
 <title>LX04 · Muse</title>
-<link rel="stylesheet" href="/static/style.css?v=14">
+<link rel="stylesheet" href="/static/style.css?v=21">
 </head>
-<body class="theme-light state-idle view-main mode-desk">
+<body class="theme-light mood-porcelain surf-pure font-thin state-idle view-main mode-desk">
 <div class="screen" id="screen">
   <div class="screen-bg-layer" id="screen-bg-layer"></div>
   <div class="screen-bg-dim" id="screen-bg-dim"></div>
 
-  <!-- DESK MODE MAIN VIEW -->
+  <!-- DESK MODE MAIN VIEW (Aura Canvas · Seamless Borderless) -->
   <div class="main-area" id="view-main">
     <div class="left-col">
-      <div class="clock-row">
-        <div class="clock" id="clock-time">--:--</div>
-        <div class="date-stack">
-          <div class="date-week" id="clock-week">星期-- --/--</div>
-          <div class="date-sub" id="clock-sub">北京</div>
+      <div class="desk-top">
+        <div class="desk-eyebrow">
+          <span id="clock-week">星期-- --/--</span>
+          <span class="sep-dot">·</span>
+          <span class="eyebrow-city" id="clock-sub">北京</span>
         </div>
+        <div class="clock lx-disp" id="clock-time"><span class="clk-h">--</span><span class="clk-sep">:</span><span class="clk-m">--</span></div>
       </div>
 
-      <div class="card weather-card">
+      <div class="aura-panel weather-card">
         <div class="weather-left">
           <div class="weather-icon" id="weather-icon"></div>
-          <div class="weather-temp" id="weather-temp">--°</div>
-          <div class="weather-cond" id="weather-cond">--</div>
-        </div>
-        <div class="weather-right">
-          <div class="weather-top-meta">
-            <span class="weather-hl" id="weather-hl">--° / --°</span>
-            <span class="aqi-badge aqi-good" id="weather-aqi">优</span>
+          <div class="weather-temp lx-disp" id="weather-temp">--°</div>
+          <div class="weather-cond-wrap">
+            <div class="weather-cond-row">
+              <span class="weather-cond" id="weather-cond">--</span>
+              <span class="aqi-badge aqi-good" id="weather-aqi">优</span>
+            </div>
+            <div class="weather-detail" id="weather-detail">加载天气数据…</div>
           </div>
-          <div class="weather-detail" id="weather-detail">加载天气数据…</div>
+        </div>
+        <div class="weather-range-box">
+          <div class="weather-range-labels">
+            <span id="weather-low">--°</span>
+            <span id="weather-high">--°</span>
+          </div>
+          <div class="temp-range-track">
+            <div class="temp-range-fill"></div>
+            <div class="temp-range-dot" id="weather-range-dot" style="left:50%"></div>
+          </div>
+          <span class="sr-only" id="weather-hl">--° / --°</span>
         </div>
       </div>
 
+      <div class="aura-hair-h"></div>
+
       <div class="status-row">
-        <div class="card card-net">
-          <div class="card-head">
-            <div class="card-title-wrap">
-              <span class="dot dot-green" id="net-dot"></span>
-              <span class="card-title">网络</span>
-            </div>
-            <span class="badge" id="net-latency">--ms</span>
+        <div class="telem-col telem-net">
+          <div class="telem-head">
+            <span class="telem-label"><span class="dot dot-green" id="net-dot"></span>网络</span>
+            <span class="telem-badge" id="net-latency">--ms</span>
           </div>
           <div class="net-speed-row">
-            <span class="speed-item"><span class="speed-arrow">↓</span><span id="net-down">0</span><span class="speed-unit" id="net-down-unit">K/s</span></span>
-            <span class="speed-item"><span class="speed-arrow">↑</span><span id="net-up">0</span><span class="speed-unit" id="net-up-unit">K/s</span></span>
+            <span class="speed-item"><span class="speed-arrow arrow-down">↓</span><span id="net-down">0</span><span class="speed-unit" id="net-down-unit">K/s</span></span>
+            <span class="speed-item"><span class="speed-arrow arrow-up">↑</span><span id="net-up">0</span><span class="speed-unit" id="net-up-unit">K/s</span></span>
           </div>
-          <div class="card-sub" id="net-sub">正在检测网络…</div>
+          <div class="telem-sub" id="net-sub">正在检测网络…</div>
         </div>
 
-        <div class="card card-lab">
-          <div class="card-head">
-            <div class="card-title-wrap">
-              <span class="dot dot-teal"></span>
-              <span class="card-title">Homelab</span>
-            </div>
+        <div class="aura-hair-v telem-divider"></div>
+
+        <div class="telem-col telem-lab">
+          <div class="telem-head">
+            <span class="telem-label"><span class="dot dot-teal"></span>Homelab</span>
+            <span class="telem-ok" id="lab-svc-summary">检测中</span>
           </div>
           <div class="bar-group">
             <div class="bar-item">
-              <div class="bar-label-row">
-                <span class="bar-name">CPU</span>
-                <span class="bar-val" id="lab-cpu-val">0%</span>
-              </div>
+              <span class="bar-name">CPU</span>
               <div class="bar-track"><div class="bar-fill bar-fill-cpu" id="lab-cpu-bar" style="width:0%"></div></div>
+              <span class="bar-val" id="lab-cpu-val">0%</span>
             </div>
             <div class="bar-item">
-              <div class="bar-label-row">
-                <span class="bar-name">内存</span>
-                <span class="bar-val" id="lab-mem-val">0%</span>
-              </div>
+              <span class="bar-name">内存</span>
               <div class="bar-track"><div class="bar-fill bar-fill-mem" id="lab-mem-bar" style="width:0%"></div></div>
+              <span class="bar-val" id="lab-mem-val">0%</span>
             </div>
           </div>
         </div>
@@ -81,9 +87,12 @@
     </div>
 
     <div class="right-col">
-      <div class="mascot-stage" id="main-stage">
-        <img class="mascot-media mascot-img" id="main-img" src="/media/mascot/idle" alt="Muse">
-        <video class="mascot-media mascot-vid" id="main-vid" muted="muted" playsinline="playsinline" disableRemotePlayback="disableRemotePlayback" preload="auto"></video>
+      <div class="halo-stage">
+        <div class="halo-bloom"></div>
+        <div class="mascot-stage" id="main-stage">
+          <img class="mascot-media mascot-img" id="main-img" src="/media/mascot/idle" alt="Muse">
+          <video class="mascot-media mascot-vid" id="main-vid" muted="muted" playsinline="playsinline" disableRemotePlayback="disableRemotePlayback" preload="auto"></video>
+        </div>
       </div>
       <div class="muse-pill" id="muse-pill">
         <span class="dot dot-green" id="muse-dot"></span>
@@ -93,14 +102,16 @@
     </div>
   </div>
 
-  <!-- LIVING ROOM FAR-FIELD HERO VIEW -->
+  <!-- LIVING ROOM FAR-FIELD HERO VIEW (Horizontal Sculpted Clock) -->
   <div class="living-area" id="view-living">
     <div class="living-left">
-      <div class="living-eyebrow" id="living-eyebrow">--月--日 星期-- · --</div>
-      <div class="living-clock" id="living-clock">--:--</div>
+      <div>
+        <div class="living-eyebrow" id="living-eyebrow">--月--日 星期-- · --</div>
+        <div class="living-clock lx-disp" id="living-clock"><span class="clk-h">--</span><span class="clk-sep">:</span><span class="clk-m">--</span></div>
+      </div>
       <div class="living-weather">
         <div class="living-w-icon" id="living-w-icon"></div>
-        <div class="living-w-temp" id="living-w-temp">--°</div>
+        <div class="living-w-temp lx-disp" id="living-w-temp">--°</div>
         <div class="living-w-meta">
           <div class="living-w-top">
             <span class="living-w-cond" id="living-w-cond">--</span>
@@ -116,9 +127,12 @@
     </div>
 
     <div class="living-right">
-      <div class="mascot-stage living-stage" id="living-stage">
-        <img class="mascot-media mascot-img" id="living-img" src="/media/mascot/idle" alt="Muse">
-        <video class="mascot-media mascot-vid" id="living-vid" muted="muted" playsinline="playsinline" disableRemotePlayback="disableRemotePlayback" preload="auto"></video>
+      <div class="halo-stage living-halo">
+        <div class="halo-bloom"></div>
+        <div class="mascot-stage living-stage" id="living-stage">
+          <img class="mascot-media mascot-img" id="living-img" src="/media/mascot/idle" alt="Muse">
+          <video class="mascot-media mascot-vid" id="living-vid" muted="muted" playsinline="playsinline" disableRemotePlayback="disableRemotePlayback" preload="auto"></video>
+        </div>
       </div>
       <div class="living-status-pill">
         <span class="dot dot-green" id="living-muse-dot"></span>
@@ -126,32 +140,49 @@
       </div>
       <div class="living-quick-bar">
         <button class="l-pill-btn" type="button" id="l-btn-desk">桌搭</button>
-        <button class="l-pill-btn l-pill-primary" type="button" id="l-btn-voice">Muse</button>
-        <button class="l-pill-btn" type="button" id="l-btn-theme">夜间</button>
+        <button class="l-pill-btn l-pill-primary" type="button" id="l-btn-voice">
+          <svg class="ui-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"></rect><path d="M5.5 10.5a6.5 6.5 0 0 0 13 0M12 17v4M8.5 21h7"></path></svg>
+          <span>对话</span>
+        </button>
+        <button class="l-pill-btn l-pill-icon" type="button" id="l-btn-theme" aria-label="切换主题">
+          <svg class="ui-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5 6.5 6.5 0 0 0 20.5 14.5z"></path></svg>
+        </button>
       </div>
     </div>
   </div>
 
-  <!-- CUSTOM LAYOUT VIEW (12x6 grid JSON renderer) -->
+  <!-- CUSTOM LAYOUT VIEW (12x6 Adaptive Borderless Grid) -->
   <div class="custom-area" id="view-custom"></div>
 
-  <!-- VOICE / MUSE OVERLAY VIEW -->
+  <!-- VOICE / BRIEFING IMMERSIVE VIEW -->
   <div class="overlay-area" id="view-voice">
     <div class="voice-left">
-      <div class="mascot-stage voice-stage" id="voice-stage">
-        <img class="mascot-media mascot-img" id="voice-img" src="/media/mascot/idle" alt="Muse">
-        <video class="mascot-media mascot-vid" id="voice-vid" muted="muted" playsinline="playsinline" disableRemotePlayback="disableRemotePlayback" preload="auto"></video>
-      </div>
-      <div class="voice-state-pill" id="voice-state-pill">
-        <span class="dot dot-green" id="voice-state-dot"></span>
-        <span id="voice-state-text">Muse · 待机</span>
+      <div class="voice-left-top">
+        <div class="halo-stage voice-halo">
+          <div class="halo-bloom"></div>
+          <div class="mascot-stage voice-stage" id="voice-stage">
+            <img class="mascot-media mascot-img" id="voice-img" src="/media/mascot/idle" alt="Muse">
+            <video class="mascot-media mascot-vid" id="voice-vid" muted="muted" playsinline="playsinline" disableRemotePlayback="disableRemotePlayback" preload="auto"></video>
+          </div>
+        </div>
+        <div class="voice-state-pill" id="voice-state-pill">
+          <span class="dot dot-green" id="voice-state-dot"></span>
+          <span id="voice-state-text">Muse · 待机</span>
+        </div>
       </div>
       <div class="voice-left-actions">
-        <button class="voice-btn voice-btn-primary" type="button" id="btn-voice-barge">🎙 立即对话</button>
-        <button class="voice-btn voice-btn-ghost" type="button" id="btn-voice-home">返回桌面</button>
+        <button class="voice-btn voice-btn-primary" type="button" id="btn-voice-barge">
+          <span class="ui-ic-wrap" id="btn-voice-barge-ic"><svg class="ui-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"></rect><path d="M5.5 10.5a6.5 6.5 0 0 0 13 0M12 17v4M8.5 21h7"></path></svg></span>
+          <span id="btn-voice-barge-lbl">立即对话</span>
+        </button>
+        <button class="voice-btn voice-btn-ghost" type="button" id="btn-voice-home">
+          <svg class="ui-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg>
+          <span>返回桌面</span>
+        </button>
       </div>
     </div>
-    <div class="card voice-card">
+
+    <div class="voice-card">
       <div class="voice-card-head">
         <div class="voice-head-left">
           <span class="wave-bars" id="wave-bars">
@@ -160,77 +191,151 @@
           <span class="voice-head-title" id="voice-head-title">想问 Muse 什么？</span>
         </div>
         <div class="voice-head-badges">
-          <span class="voice-mini-chip is-active" id="voice-audio-chip">🎙 待机就绪</span>
-          <button class="voice-mini-chip" type="button" id="btn-voice-lock">🔓 自动返回</button>
+          <span class="voice-mini-chip is-active" id="voice-audio-chip">待机就绪</span>
+          <button class="voice-mini-chip" type="button" id="btn-voice-lock">
+            <span class="ui-ic-wrap" id="btn-voice-lock-ic"><svg class="ui-ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V7.5a4 4 0 0 1 7.6-1.5"></path></svg></span>
+            <span id="btn-voice-lock-lbl">自动返回</span>
+          </button>
         </div>
       </div>
+
+      <div class="aura-hair-h"></div>
+
       <div class="voice-prompt" id="voice-prompt">直接说唤醒词开启实时语音</div>
       <div class="voice-reply-wrap">
         <div class="voice-reply" id="voice-reply">已就绪。</div>
         <div class="voice-scroll-fade" id="voice-scroll-fade"></div>
       </div>
+
+      <div class="aura-hair-h"></div>
+
       <div class="voice-card-foot">
-        <span class="voice-foot-hint" id="voice-foot-hint">上下滑动阅读全文 · 滑动后自动暂停倒计时</span>
+        <span class="voice-foot-hint" id="voice-foot-hint">上下滑动阅读自动锁定</span>
         <div class="voice-foot-btns">
-          <button class="voice-foot-btn" type="button" id="btn-voice-font">字号 A</button>
-          <button class="voice-foot-btn" type="button" id="btn-voice-replay">↻ 重播</button>
+          <button class="voice-foot-btn" type="button" id="btn-voice-font">
+            <svg class="ui-ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7V5h16v2M12 5v14M9 19h6"></path></svg>
+            <span id="btn-voice-font-lbl">字号 A</span>
+          </button>
+          <button class="voice-foot-btn" type="button" id="btn-voice-replay">
+            <svg class="ui-ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5"></path></svg>
+            <span id="btn-voice-replay-lbl">重播</span>
+          </button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- DETAILS VIEW -->
+  <!-- DETAILS VIEW / SPATIAL CONTROL CENTER -->
   <div class="details-area" id="view-details">
-    <div class="details-grid">
-      <div class="card detail-card">
-        <div class="detail-title">Homelab 服务</div>
-        <div class="svc-list" id="svc-list">
-          <div class="svc-item"><span class="dot dot-green"></span><span>加载中…</span></div>
-        </div>
-        <div class="detail-kv" id="lab-mem-detail">内存：-- / --</div>
-        <div class="detail-kv" id="voice-bridge-detail">实时语音：检测中…</div>
+    <div class="cc-head">
+      <div class="cc-head-left">
+        <button class="cc-back-btn" type="button" id="btn-details-home">
+          <svg class="ui-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"></path></svg>
+          <span>返回主屏</span>
+        </button>
+        <span class="cc-title">控制中心</span>
       </div>
-
-      <div class="card detail-card">
-        <div class="detail-title" id="rt-detail-title">路由器</div>
-        <div class="detail-kv" id="rt-wan">WAN：--</div>
-        <div class="detail-kv" id="rt-uptime">在线时长：--</div>
-        <div class="detail-kv" id="rt-load">负载 / 内存：--</div>
-        <div class="detail-kv" id="rt-dev">活跃设备：-- 台</div>
-      </div>
+      <span class="cc-sec-pill" id="details-sec-badge">
+        <svg class="ui-ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"></path><path d="M9 12l2 2 4-4"></path></svg>
+        <span id="details-sec-text">检测安全状态…</span>
+      </span>
     </div>
 
-    <div class="details-controls">
-      <div class="ctrl-group">
-        <span class="ctrl-label">模式 / 主题</span>
-        <button class="ctrl-btn" type="button" id="btn-mode-desk">桌搭</button>
-        <button class="ctrl-btn" type="button" id="btn-mode-living">客厅</button>
-        <button class="ctrl-btn" type="button" id="btn-mode-custom">自定义</button>
-        <button class="ctrl-btn" type="button" id="btn-theme-auto">自动</button>
-        <button class="ctrl-btn" type="button" id="btn-theme-light">浅色</button>
-        <button class="ctrl-btn" type="button" id="btn-theme-dark">深色</button>
+    <div class="aura-hair-h"></div>
+
+    <div class="cc-body">
+      <div class="cc-col-left">
+        <div class="cc-section">
+          <div class="cc-micro">HOMELAB 服务</div>
+          <div class="svc-list" id="svc-list">
+            <div class="svc-item"><span class="dot dot-green"></span><span>加载中…</span></div>
+          </div>
+          <div class="detail-kv" id="lab-mem-detail">内存：-- / --</div>
+          <div class="detail-kv" id="voice-bridge-detail">实时语音：检测中…</div>
+        </div>
+
+        <div class="aura-hair-h"></div>
+
+        <div class="cc-section">
+          <div class="cc-micro" id="rt-detail-title">路由器</div>
+          <div class="detail-kv" id="rt-dev">活跃设备：-- 台</div>
+          <div class="detail-kv" id="rt-wan">WAN：--</div>
+          <div class="detail-kv" id="rt-uptime">在线时长：--</div>
+          <div class="detail-kv" id="rt-load">负载 / 内存：--</div>
+        </div>
+
+        <div class="aura-hair-h"></div>
+
+        <div class="cc-sys-row">
+          <button class="ctrl-btn cc-sys-btn" type="button" id="btn-sys-mihome">米家</button>
+          <button class="ctrl-btn cc-sys-btn" type="button" id="btn-sys-settings">设置</button>
+          <button class="ctrl-btn cc-sys-btn" type="button" id="btn-sys-clock">时钟</button>
+          <button class="ctrl-btn cc-sys-btn" type="button" id="btn-sys-stock">原厂</button>
+        </div>
       </div>
-      <div class="ctrl-group">
-        <span class="ctrl-label">动效预览</span>
-        <button class="ctrl-btn" type="button" data-preview="idle">待机</button>
-        <button class="ctrl-btn" type="button" data-preview="listening">光球</button>
-        <button class="ctrl-btn" type="button" data-preview="thinking">敲电脑</button>
-        <button class="ctrl-btn" type="button" data-preview="done">星星</button>
-      </div>
-      <div class="ctrl-group">
-        <span class="ctrl-label">系统入口</span>
-        <button class="ctrl-btn" type="button" id="btn-sys-mihome">米家</button>
-        <button class="ctrl-btn" type="button" id="btn-sys-settings">系统设置</button>
-        <button class="ctrl-btn" type="button" id="btn-sys-clock">原厂时钟</button>
-        <button class="ctrl-btn" type="button" id="btn-sys-stock">原厂桌面</button>
+
+      <div class="aura-hair-v cc-divider"></div>
+
+      <div class="cc-col-right">
+        <div class="cc-ctrl-block">
+          <div class="cc-micro">显示模式</div>
+          <div class="cc-seg-row">
+            <button class="ctrl-btn" type="button" id="btn-mode-desk">桌搭</button>
+            <button class="ctrl-btn" type="button" id="btn-mode-living">客厅</button>
+            <button class="ctrl-btn" type="button" id="btn-mode-custom">自定义</button>
+          </div>
+        </div>
+
+        <div class="cc-ctrl-block">
+          <div class="cc-micro">外观昼夜</div>
+          <div class="cc-seg-row">
+            <button class="ctrl-btn" type="button" id="btn-theme-auto">自动昼夜</button>
+            <button class="ctrl-btn" type="button" id="btn-theme-light">浅色</button>
+            <button class="ctrl-btn" type="button" id="btn-theme-dark">深色</button>
+          </div>
+        </div>
+
+        <div class="cc-ctrl-block">
+          <div class="cc-micro">氛围光场（本机即时切换）</div>
+          <div class="cc-seg-row">
+            <button class="ctrl-btn cc-sm" type="button" data-aura-mood="auto">随昼夜</button>
+            <button class="ctrl-btn cc-sm" type="button" data-aura-mood="aurora">极光</button>
+            <button class="ctrl-btn cc-sm" type="button" data-aura-mood="porcelain">瓷白</button>
+            <button class="ctrl-btn cc-sm" type="button" data-aura-mood="nebula">星云</button>
+            <button class="ctrl-btn cc-sm" type="button" data-aura-mood="dusk">暮色</button>
+          </div>
+        </div>
+
+        <div class="cc-ctrl-block">
+          <div class="cc-micro">融底材质 & 离线数字字体</div>
+          <div class="cc-seg-row cc-seg-gap-bot">
+            <button class="ctrl-btn cc-sm" type="button" data-aura-surf="pure">纯无界融底</button>
+            <button class="ctrl-btn cc-sm" type="button" data-aura-surf="veil">极淡雾面</button>
+          </div>
+          <div class="cc-seg-row">
+            <button class="ctrl-btn cc-sm" type="button" data-aura-font="thin">优雅细体</button>
+            <button class="ctrl-btn cc-sm" type="button" data-aura-font="geo">几何均衡</button>
+            <button class="ctrl-btn cc-sm" type="button" data-aura-font="mono">精密等宽</button>
+          </div>
+        </div>
+
+        <div class="cc-ctrl-block">
+          <div class="cc-micro">动效预览</div>
+          <div class="cc-seg-row">
+            <button class="ctrl-btn cc-sm" type="button" data-preview="idle">待机</button>
+            <button class="ctrl-btn cc-sm" type="button" data-preview="listening">聆听</button>
+            <button class="ctrl-btn cc-sm" type="button" data-preview="thinking">思考</button>
+            <button class="ctrl-btn cc-sm" type="button" data-preview="done">完成</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- BOTTOM TOUCH BAR (dynamically rendered for custom layouts) -->
+  <!-- BORDERLESS FLOATING DOCK BAR -->
   <div class="bar" id="bottom-bar"></div>
 </div>
 
-<script src="/static/app.js?v=19"></script>
+<script src="/static/app.js?v=21"></script>
 </body>
 </html>
