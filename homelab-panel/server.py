@@ -713,7 +713,11 @@ def _cache_briefing_audio_worker(
     try:
         # 1. Try direct Muse original voice via message_id
         if message_id and vcfg.get("provider", "none") == "muse":
-            res = _call_bridge_http("/internal/tts_message", {"message_id": message_id}, timeout=40.0)
+            res = _call_bridge_http(
+                "/internal/tts_message",
+                {"message_id": message_id, "tts_timeout_s": 150.0},
+                timeout=165.0,
+            )
             if res and res.get("ok") and res.get("audio_b64"):
                 try:
                     raw = base64.b64decode(res["audio_b64"])
@@ -728,7 +732,7 @@ def _cache_briefing_audio_worker(
 
         # 2. Fallback: ask Muse voice-modality side chat to read briefing aloud in its own voice
         if not audio_source and vcfg.get("provider", "none") == "muse":
-            prompt = f"请直接用自然口语把下面这篇简报念给我听，不要额外寒暄或补充：\n{text[:1500]}"
+            prompt = f"请直接用自然口语把下面这篇简报念给我听，不要额外寒暄或补充：\n{text[:2400]}"
             res = _call_bridge_http(
                 "/internal/ask_voice",
                 {
@@ -737,9 +741,10 @@ def _cache_briefing_audio_worker(
                     "output_modality": "voice",
                     "device": "mcu-wearable",
                     "want_audio": True,
-                    "wait_s": 50.0,
+                    "wait_s": 90.0,
+                    "tts_timeout_s": 150.0,
                 },
-                timeout=65.0,
+                timeout=210.0,
             )
             if res and res.get("ok") and res.get("audio_b64"):
                 try:
@@ -824,7 +829,7 @@ def _save_briefing_entry(
     return {"ok": True, "saved": True, "slot": s, "title": clean_title, "saved_at": now_ts}
 
 
-def _play_briefing_slot(slot: str = "latest") -> dict[str, Any]:
+def _play_briefing_slot(slot: str = "latest", from_gadget: bool = False) -> dict[str, Any]:
     with _briefing_lock:
         data = _load_briefings()
     if not data:
@@ -840,6 +845,33 @@ def _play_briefing_slot(slot: str = "latest") -> dict[str, Any]:
     title = str(entry.get("title") or "简报").strip()
     if not text:
         return {"ok": False, "error": "briefing_empty"}
+
+    # Anti-interrupt guard: if Muse already spoke a substantial reply during a live
+    # VoiceCall and then called lx04.briefing(play) belatedly, do NOT cut it off and replay.
+    if from_gadget:
+        with _state_lock:
+            is_realtime_speaking = (
+                _state.get("muse_state") == "speaking"
+                and _state.get("audio_source") == "realtime"
+            )
+            spoken_chars = len(str(_voice_call_ctx.get("reply_buf") or "").strip())
+            started_at = float(_voice_call_ctx.get("speaking_started_at") or 0.0)
+            spoken_sec = (time.monotonic() - started_at) if started_at > 0.0 else 0.0
+        if is_realtime_speaking and (spoken_chars >= 80 or spoken_sec >= 6.0):
+            log.info(
+                "Skipping duplicate gadget briefing play: slot=%s spoken_chars=%d spoken_sec=%.1f",
+                chosen,
+                spoken_chars,
+                spoken_sec,
+            )
+            return {
+                "ok": True,
+                "played_on_speaker": False,
+                "skipped_duplicate": True,
+                "slot": chosen,
+                "reason": "realtime_voice_already_speaking",
+                "note": "Live voice call is already reading aloud; did not interrupt.",
+            }
 
     # Stop any live VoiceCall so it doesn't overlap cached playback
     _send_vb_cmd("stop_call")
@@ -872,7 +904,7 @@ def _play_briefing_slot(slot: str = "latest") -> dict[str, Any]:
             _state["audio_url"] = f"/api/briefing/audio/{chosen}?v={ts}"
             _state["audio_notify_end"] = True
             _state["audio_seq"] += 1
-            _state["auto_return_at"] = time.time() + 180
+            _state["auto_return_at"] = time.time() + 360
         else:
             _state["muse_state"] = "done"
             _state["audio_source"] = ""
@@ -965,6 +997,7 @@ _voice_call_ctx: dict[str, Any] = {
     "source": "wakeword",
     "reply_buf": "",
     "last_saved_reply": "",
+    "speaking_started_at": 0.0,
 }
 
 
@@ -1787,6 +1820,7 @@ async def voice_event(request: Request) -> JSONResponse:
             _voice_call_ctx["source"] = "voice-muse" if src in ("wakeword", "kws") else "voice-manual"
             _voice_call_ctx["reply_buf"] = ""
             _voice_call_ctx["last_saved_reply"] = ""
+            _voice_call_ctx["speaking_started_at"] = 0.0
             _state["busy"] = True
             _state["audio_source"] = "realtime"
             _state["muse_state"] = "listening"
@@ -1803,6 +1837,7 @@ async def voice_event(request: Request) -> JSONResponse:
     elif ev == "response_started":
         with _state_lock:
             _voice_call_ctx["reply_buf"] = ""
+            _voice_call_ctx["speaking_started_at"] = time.monotonic()
             _state["muse_state"] = "speaking"
             _state["state_updated_at"] = int(time.time())
             _state["auto_return_at"] = 0.0
@@ -1810,6 +1845,8 @@ async def voice_event(request: Request) -> JSONResponse:
         delta = str(body.get("text") or "")
         if delta:
             with _state_lock:
+                if float(_voice_call_ctx.get("speaking_started_at") or 0.0) <= 0.0:
+                    _voice_call_ctx["speaking_started_at"] = time.monotonic()
                 _voice_call_ctx["reply_buf"] = (_voice_call_ctx["reply_buf"] + delta)[-4000:]
                 _state["muse_state"] = "speaking"
                 _state["audio_source"] = "realtime"
@@ -1832,12 +1869,14 @@ async def voice_event(request: Request) -> JSONResponse:
                 _record_history(save_entry[0], "Hey Muse 语音对话", full, save_entry[1], True)
     elif ev == "flushed":
         with _state_lock:
+            _voice_call_ctx["speaking_started_at"] = 0.0
             if _state["muse_state"] == "speaking" and _state.get("audio_source") == "realtime":
                 _state["muse_state"] = "listening"
                 _state["state_updated_at"] = int(time.time())
     elif ev == "call_ended":
         had_reply = bool(body.get("had_reply"))
         with _state_lock:
+            _voice_call_ctx["speaking_started_at"] = 0.0
             _state["busy"] = False
             _state["state_updated_at"] = int(time.time())
             # Do NOT clobber a briefing or TTS playback that already took over from this VoiceCall.
@@ -2036,7 +2075,7 @@ async def gadget_briefing(request: Request) -> JSONResponse:
         )
         return JSONResponse(res, status_code=200 if res.get("ok") else 400)
     if action == "play":
-        res = _play_briefing_slot(str(body.get("slot") or "latest"))
+        res = _play_briefing_slot(str(body.get("slot") or "latest"), from_gadget=True)
         return JSONResponse(res, status_code=200 if res.get("ok") else 404)
     if action == "latest":
         with _briefing_lock:

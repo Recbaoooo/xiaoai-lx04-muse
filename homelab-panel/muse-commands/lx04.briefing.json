@@ -1,10 +1,10 @@
 {
-  "description": "Save a morning/evening briefing on the LX04 smart speaker for silent caching and on-demand playback, or play/query the latest cached briefing when the user asks to hear it.",
+  "description": "Save a morning/evening briefing on the LX04 smart speaker for silent caching and on-demand playback, or play/query the latest cached briefing when the user asks to hear it. IMPORTANT: When calling action='play' during a voice call, invoke it immediately and do NOT read the briefing aloud yourself; conversely, if you already started reading the briefing aloud in your live voice reply, do NOT call action='play'.",
   "exec": ["/opt/musegadget/bin/lx04-cmd", "briefing"],
   "required": {
     "action": {
       "type": "string",
-      "description": "One of: save (silently cache briefing), play (display & read aloud on LX04), latest (return metadata of cached briefings)."
+      "description": "One of: save (silently cache briefing), play (display & read aloud on LX04 immediately—do NOT also read it aloud in your voice reply), latest (return metadata of cached briefings)."
     }
   },
   "optional": {
@@ -22,7 +22,7 @@
     },
     "message_id": {
       "type": "string",
-      "description": "Optional Muse message_id to pre-cache original Muse TTS audio."
+      "description": "Optional Muse message_id to pre-cache original Muse TTS audio directly (always include when available for save)."
     },
     "speak": {
       "type": "boolean",

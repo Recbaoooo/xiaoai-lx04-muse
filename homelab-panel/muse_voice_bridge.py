@@ -1000,7 +1000,7 @@ class BridgeServer:
                 raise
         raise ConnectionError("session init failed")
 
-    async def _stream_tts_bytes(self, session: LinkSession, message_id: str, timeout_s: float = 35.0) -> bytes:
+    async def _stream_tts_bytes(self, session: LinkSession, message_id: str, timeout_s: float = 150.0) -> bytes:
         buf = bytearray()
 
         async def _pull() -> bytes:
@@ -1020,6 +1020,7 @@ class BridgeServer:
         device: str | None = None,
         want_audio: bool = True,
         wait_s: float = 55.0,
+        tts_timeout_s: float = 150.0,
     ) -> dict[str, Any]:
         tls.client_context()
         state, pairing = config.pairing_state()
@@ -1110,8 +1111,9 @@ class BridgeServer:
             audio_source = ""
             tts_err = ""
             if want_audio and msg_id and output_modality == "voice":
+                clamped_tts_timeout = max(10.0, min(240.0, float(tts_timeout_s)))
                 try:
-                    mp3 = await self._stream_tts_bytes(session, msg_id, timeout_s=35.0)
+                    mp3 = await self._stream_tts_bytes(session, msg_id, timeout_s=clamped_tts_timeout)
                     if mp3:
                         audio_b64 = base64.b64encode(mp3).decode("ascii")
                         audio_source = "muse_tts"
@@ -1141,7 +1143,7 @@ class BridgeServer:
                 connection.cancel()
                 await asyncio.gather(connection, return_exceptions=True)
 
-    async def _fetch_tts_by_message_id(self, message_id: str) -> dict[str, Any]:
+    async def _fetch_tts_by_message_id(self, message_id: str, tts_timeout_s: float = 150.0) -> dict[str, Any]:
         tls.client_context()
         state, pairing = config.pairing_state()
         if state not in (config.VALID, config.INVALID) or not pairing or not pairing.get("access_token"):
@@ -1149,9 +1151,10 @@ class BridgeServer:
         mid = str(message_id or "").strip()
         if not mid or len(mid) > 128:
             return {"ok": False, "error": "invalid_message_id"}
+        clamped_tts_timeout = max(10.0, min(240.0, float(tts_timeout_s)))
         session, session_stop, connection, _ = await self._open_link_session(pairing, wake_if_suspended=True)
         try:
-            mp3 = await self._stream_tts_bytes(session, mid, timeout_s=30.0)
+            mp3 = await self._stream_tts_bytes(session, mid, timeout_s=clamped_tts_timeout)
             if not mp3:
                 return {"ok": False, "error": "empty_audio"}
             log.info("tts_message succeeded: message_id=%s bytes=%d", mid, len(mp3))
@@ -1238,11 +1241,15 @@ class BridgeServer:
                     device=payload.get("device"),
                     want_audio=bool(payload.get("want_audio", True)),
                     wait_s=float(payload.get("wait_s", 55.0)),
+                    tts_timeout_s=float(payload.get("tts_timeout_s", 150.0)),
                 )
                 await _send_json(200 if res.get("ok") else 502, "OK" if res.get("ok") else "Bad Gateway", res)
                 return
             if path == "/internal/tts_message":
-                res = await self._fetch_tts_by_message_id(str(payload.get("message_id") or ""))
+                res = await self._fetch_tts_by_message_id(
+                    str(payload.get("message_id") or ""),
+                    tts_timeout_s=float(payload.get("tts_timeout_s", 150.0)),
+                )
                 await _send_json(200 if res.get("ok") else 502, "OK" if res.get("ok") else "Bad Gateway", res)
                 return
             await _send_json(404, "Not Found", {"ok": False, "error": "not_found"})

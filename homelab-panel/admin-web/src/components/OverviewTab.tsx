@@ -1,15 +1,19 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { GlassButton, GlassSegmented } from '@zakisheriff/liquid-glass';
 import {
   Activity,
   ArrowDown,
   ArrowUp,
+  ChevronDown,
+  ChevronUp,
   Clock,
   CloudSun,
   Cpu,
   MessageSquare,
   Mic,
   MonitorSmartphone,
+  Newspaper,
+  Play,
   RefreshCw,
   Send,
   SlidersHorizontal,
@@ -18,7 +22,18 @@ import {
   Wifi,
 } from 'lucide-react';
 import { AURA_FONT_OPTIONS, AURA_MOOD_OPTIONS, AURA_SURF_OPTIONS } from '../layoutUtils';
-import type { AuraFont, AuraMood, AuraSurf, DashboardData, DisplayMode, Lx04Action, MascotState, ThemeMode } from '../types';
+import type {
+  AuraFont,
+  AuraMood,
+  AuraSurf,
+  BriefingItem,
+  BriefingSlot,
+  DashboardData,
+  DisplayMode,
+  Lx04Action,
+  MascotState,
+  ThemeMode,
+} from '../types';
 
 interface OverviewTabProps {
   dashboard: DashboardData | null;
@@ -29,6 +44,8 @@ interface OverviewTabProps {
   onAuraChange: (patch: { aura_mood?: AuraMood; aura_surf?: AuraSurf; aura_font?: AuraFont }) => void;
   onPreviewState: (state: MascotState) => void;
   onAskMuse: (text: string) => Promise<boolean>;
+  onOpenVoiceTab: () => void;
+  onToast: (msg: string, ok?: boolean) => void;
 }
 
 const DISPLAY_OPTIONS: DisplayMode[] = ['desk', 'living', 'custom'];
@@ -50,9 +67,36 @@ export function OverviewTab({
   onAuraChange,
   onPreviewState,
   onAskMuse,
+  onOpenVoiceTab,
+  onToast,
 }: OverviewTabProps) {
   const [question, setQuestion] = useState('');
   const [sending, setSending] = useState(false);
+  const [briefings, setBriefings] = useState<Record<string, BriefingItem>>({});
+  const [briefingsLoading, setBriefingsLoading] = useState(false);
+  const [expandedSlot, setExpandedSlot] = useState('');
+
+  const loadBriefings = useCallback(() => {
+    setBriefingsLoading(true);
+    fetch('/api/briefings')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.ok && d.items) setBriefings(d.items);
+      })
+      .catch(() => {})
+      .finally(() => setBriefingsLoading(false));
+  }, []);
+
+  useEffect(() => {
+    loadBriefings();
+  }, [loadBriefings]);
+
+  useEffect(() => {
+    const anyPending = Object.values(briefings).some((item) => item && !item.audio_ready);
+    if (!anyPending) return;
+    const timer = window.setInterval(loadBriefings, 5000);
+    return () => window.clearInterval(timer);
+  }, [briefings, loadBriefings]);
 
   const vb = dashboard?.voice_bridge;
   const displayIdx = Math.max(0, DISPLAY_OPTIONS.indexOf(dashboard?.display_mode ?? 'desk'));
@@ -206,6 +250,116 @@ export function OverviewTab({
               {vb?.last_keyword ? ` · ${vb.last_keyword}` : ''}
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* Prominent Briefings Quick Card */}
+      <section className="content-card">
+        <div className="card-head">
+          <div className="card-title-group">
+            <span className="card-icon">
+              <Newspaper size={16} />
+            </span>
+            <div>
+              <h2 className="card-title">晨报 / 晚报简报</h2>
+              <div className="card-sub">Muse 静默推送后秒开播报 · 优先拉取 Muse 原声</div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <GlassButton
+              variant="clear"
+              size="sm"
+              disabled={briefingsLoading}
+              onClick={loadBriefings}
+              icon={<RefreshCw size={13} />}
+            >
+              刷新
+            </GlassButton>
+            <GlassButton variant="glass" size="sm" onClick={onOpenVoiceTab}>
+              去管理 / 手动写入
+            </GlassButton>
+          </div>
+        </div>
+
+        <div className="tile-grid-3">
+          {([
+            { slot: 'morning' as BriefingSlot, label: '晨报' },
+            { slot: 'evening' as BriefingSlot, label: '晚报' },
+            { slot: 'custom' as BriefingSlot, label: '自定义' },
+          ]).map(({ slot, label }) => {
+            const item = briefings[slot];
+            const isExpanded = expandedSlot === slot;
+            const sourceChip = !item ? (
+              <span className="chip">未缓存</span>
+            ) : !item.audio_ready ? (
+              <span className="chip warn">合成中…</span>
+            ) : item.audio_source === 'muse_tts' ? (
+              <span className="chip ok">Muse 原声</span>
+            ) : (
+              <span className="chip">Edge TTS</span>
+            );
+            return (
+              <div key={slot} className="solid-tile" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="control-label" style={{ fontSize: '13.5px' }}>{item?.title || label}</div>
+                    <div className="control-desc">
+                      {item ? `更新于 ${item.saved_at_str || '--'}` : '尚未收到推送'}
+                    </div>
+                  </div>
+                  {sourceChip}
+                </div>
+
+                {item && isExpanded && (
+                  <div
+                    style={{
+                      fontSize: '12.5px',
+                      lineHeight: 1.55,
+                      whiteSpace: 'pre-wrap',
+                      wordBreak: 'break-word',
+                      maxHeight: '140px',
+                      overflowY: 'auto',
+                      padding: '8px 10px',
+                      borderRadius: '10px',
+                      background: 'var(--surface-hover)',
+                    }}
+                  >
+                    {item.text || '（无正文）'}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: 'auto' }}>
+                  <GlassButton
+                    variant="glass"
+                    size="sm"
+                    disabled={!item}
+                    onClick={() => {
+                      fetch('/api/briefing/play', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ slot }),
+                      })
+                        .then((r) => r.json())
+                        .then((d) => onToast(d?.ok ? `已在音箱播报${item?.title || label}` : '播报失败', Boolean(d?.ok)))
+                        .catch(() => onToast('请求失败', false));
+                    }}
+                    icon={<Play size={13} />}
+                  >
+                    播报
+                  </GlassButton>
+                  <GlassButton
+                    variant="clear"
+                    size="sm"
+                    disabled={!item}
+                    onClick={() => setExpandedSlot(isExpanded ? '' : slot)}
+                    icon={isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                  >
+                    {isExpanded ? '收起' : '全文'}
+                  </GlassButton>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
 

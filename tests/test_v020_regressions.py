@@ -204,6 +204,69 @@ def test_mascot_video_visibility_guard() -> None:
     print("[OK] mascot video visibility & fallback img guard")
 
 
+def test_gadget_briefing_anti_interrupt(client: TestClient, tmp: pathlib.Path) -> None:
+    server.BRIEFINGS_DIR = tmp / "briefings_guard"
+    server.BRIEFINGS_FILE = server.BRIEFINGS_DIR / "briefings.json"
+    server.BRIEFINGS_DIR.mkdir(parents=True, exist_ok=True)
+    (server.BRIEFINGS_DIR / "morning.mp3").write_bytes(b"ID3" + b"\x00" * 300)
+    server._save_briefings({
+        "morning": {
+            "slot": "morning",
+            "title": "Morning",
+            "text": "Good morning briefing body.",
+            "saved_at": int(time.time()),
+            "saved_at_str": "12-29 18:35",
+            "audio_ready": True,
+            "audio_source": "muse_tts",
+        }
+    })
+    cmds: list[str] = []
+    server._send_vb_cmd = lambda cmd, *a, **kw: (cmds.append(cmd) or True)
+    server._load_gadget_token = lambda: "guard-token"
+
+    # Case 1: Live realtime VoiceCall has already spoken >= 80 chars -> gadget play MUST skip
+    with server._state_lock:
+        server._state["muse_state"] = "speaking"
+        server._state["audio_source"] = "realtime"
+        server._voice_call_ctx["reply_buf"] = "早" * 90
+        server._voice_call_ctx["speaking_started_at"] = time.monotonic() - 10.0
+
+    r_skip = client.post(
+        "/api/gadget/briefing",
+        json={"action": "play", "slot": "morning"},
+        headers={"X-LX04-Gadget-Token": "guard-token"},
+    )
+    assert r_skip.status_code == 200
+    assert r_skip.json().get("skipped_duplicate") is True
+    assert cmds == [], "stop_call must NOT fire when live voice call is already reading aloud"
+    assert server._state["audio_source"] == "realtime"
+
+    # Case 2: Manual /api/briefing/play ALWAYS interrupts and plays immediately
+    r_manual = client.post("/api/briefing/play", json={"slot": "morning"})
+    assert r_manual.status_code == 200
+    assert r_manual.json().get("played_on_speaker") is True
+    assert cmds == ["stop_call"]
+    assert server._state["audio_source"] == "muse_tts"
+
+    # Case 3: Fresh VoiceCall before speaking -> gadget play succeeds immediately
+    cmds.clear()
+    with server._state_lock:
+        server._state["muse_state"] = "listening"
+        server._state["audio_source"] = "realtime"
+        server._voice_call_ctx["reply_buf"] = ""
+        server._voice_call_ctx["speaking_started_at"] = 0.0
+
+    r_ok = client.post(
+        "/api/gadget/briefing",
+        json={"action": "play", "slot": "morning"},
+        headers={"X-LX04-Gadget-Token": "guard-token"},
+    )
+    assert r_ok.status_code == 200
+    assert r_ok.json().get("played_on_speaker") is True
+    assert cmds == ["stop_call"]
+    print("[OK] gadget briefing anti-interrupt guard (skip / manual / fresh)")
+
+
 def test_display_aura_api_validation(client: TestClient) -> None:
     r_bad = client.post("/api/display", json={"aura_mood": "neon_invalid"})
     assert r_bad.status_code == 400
@@ -236,6 +299,7 @@ def main() -> int:
             test_bridge_and_restricted_runner_ast()
             test_background_image_sanitization()
             test_mascot_video_visibility_guard()
+            test_gadget_briefing_anti_interrupt(client, tmp)
             test_display_aura_api_validation(client)
     finally:
         _restore_globals(snap)

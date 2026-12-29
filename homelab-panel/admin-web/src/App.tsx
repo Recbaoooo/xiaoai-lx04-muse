@@ -493,6 +493,8 @@ export default function App() {
             onAuraChange={(p) => void handleAuraInstantChange(p)}
             onPreviewState={(s) => void handlePreviewState(s)}
             onAskMuse={handleAskMuse}
+            onOpenVoiceTab={() => setActiveTab(2)}
+            onToast={showToast}
           />
         )}
 
