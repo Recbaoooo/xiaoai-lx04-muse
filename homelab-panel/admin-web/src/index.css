@@ -1,5 +1,30 @@
 /* Apple iOS 26 / macOS Tahoe — Liquid Glass Admin Console Design System */
 
+@font-face {
+  font-family: "LX04Thin";
+  src: url("/static/fonts/outfit-200.woff2") format("woff2");
+  font-weight: 200;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020-007E, U+00B0, U+00B7, U+2191, U+2193;
+}
+@font-face {
+  font-family: "LX04Geo";
+  src: url("/static/fonts/outfit-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020-007E, U+00B0, U+00B7, U+2191, U+2193;
+}
+@font-face {
+  font-family: "LX04Mono";
+  src: url("/static/fonts/jetbrains-300.woff2") format("woff2");
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020-007E, U+00B0, U+00B7, U+2191, U+2193;
+}
+
 :root {
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;

@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { GlassButton, GlassSlider } from '@zakisheriff/liquid-glass';
-import { MapPin, Plus, Router, Sparkles, SunMoon, Trash2, Upload } from 'lucide-react';
+import { GlassButton, GlassSegmented, GlassSlider } from '@zakisheriff/liquid-glass';
+import { MapPin, Palette, Plus, Router, Sparkles, SunMoon, Trash2, Upload } from 'lucide-react';
 import { deleteMascotAsset, fetchMascotAssets, uploadMascotAsset } from '../api';
+import { AURA_FONT_OPTIONS, AURA_MOOD_OPTIONS, AURA_SURF_OPTIONS } from '../layoutUtils';
 import type {
+  AuraFont,
+  AuraMood,
+  AuraSurf,
   DashboardData,
   HomelabServiceDef,
   MascotMediaStatus,
@@ -14,6 +18,7 @@ import type {
 interface DisplayTabProps {
   dashboard: DashboardData | null;
   config: PanelConfig;
+  onUpdateDisplayAura: (patch: { aura_mood?: AuraMood; aura_surf?: AuraSurf; aura_font?: AuraFont }) => void;
   onUpdateWeather: (patch: Partial<PanelConfig['weather']>) => void;
   onUpdateTheme: (patch: Partial<PanelConfig['theme']>) => void;
   onUpdateMascot: (patch: Partial<PanelConfig['mascot']>) => void;
@@ -80,6 +85,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 export function DisplayTab({
   dashboard,
   config,
+  onUpdateDisplayAura,
   onUpdateWeather,
   onUpdateTheme,
   onUpdateMascot,
@@ -89,6 +95,9 @@ export function DisplayTab({
   onToast,
 }: DisplayTabProps) {
   const { weather, theme, mascot } = config;
+  const auraMood: AuraMood = config.display.aura_mood ?? dashboard?.aura?.mood ?? 'auto';
+  const auraSurf: AuraSurf = config.display.aura_surf ?? dashboard?.aura?.surf ?? 'pure';
+  const auraFont: AuraFont = config.display.aura_font ?? dashboard?.aura?.font ?? 'thin';
   const network = config.network ?? {
     router_ssh_host: '',
     router_wan_iface: 'pppoe-wan',
@@ -233,6 +242,59 @@ export function DisplayTab({
 
   return (
     <div className="equal-2">
+      {/* Aura Canvas Visual Language */}
+      <section className="content-card" style={{ gridColumn: '1 / -1' }}>
+        <div className="card-head">
+          <div className="card-title-group">
+            <span className="card-icon">
+              <Palette size={16} />
+            </span>
+            <div>
+              <h2 className="card-title">Aura Canvas 视觉语言</h2>
+              <div className="card-sub">与音箱端「控制中心」双向实时同步（保存后推送生效）</div>
+            </div>
+          </div>
+          <span className="chip accent">
+            默认 · 纯无界融底 / 优雅细体
+          </span>
+        </div>
+
+        <div className="seg-stack">
+          <div className="seg-box">
+            <span className="seg-box-label">光场氛围（自动：昼瓷白 / 夜极光）</span>
+            <GlassSegmented
+              options={AURA_MOOD_OPTIONS.map((o) => o.label)}
+              value={Math.max(0, AURA_MOOD_OPTIONS.findIndex((o) => o.id === auraMood))}
+              size="sm"
+              onChange={(i) => onUpdateDisplayAura({ aura_mood: AURA_MOOD_OPTIONS[i].id })}
+              aria-label="光场氛围"
+            />
+          </div>
+
+          <div className="seg-box">
+            <span className="seg-box-label">表面质感（无硬边框）</span>
+            <GlassSegmented
+              options={AURA_SURF_OPTIONS.map((o) => o.label)}
+              value={Math.max(0, AURA_SURF_OPTIONS.findIndex((o) => o.id === auraSurf))}
+              size="sm"
+              onChange={(i) => onUpdateDisplayAura({ aura_surf: AURA_SURF_OPTIONS[i].id })}
+              aria-label="表面质感"
+            />
+          </div>
+
+          <div className="seg-box">
+            <span className="seg-box-label">离线数字字形（内置 WOFF2）</span>
+            <GlassSegmented
+              options={AURA_FONT_OPTIONS.map((o) => o.label)}
+              value={Math.max(0, AURA_FONT_OPTIONS.findIndex((o) => o.id === auraFont))}
+              size="sm"
+              onChange={(i) => onUpdateDisplayAura({ aura_font: AURA_FONT_OPTIONS[i].id })}
+              aria-label="离线数字字形"
+            />
+          </div>
+        </div>
+      </section>
+
       {/* Mascot Identity, Presets & Media Upload */}
       <section className="content-card" style={{ gridColumn: '1 / -1' }}>
         <div className="card-head">
@@ -280,7 +342,7 @@ export function DisplayTab({
               className="native-input"
               value={mascot.reminder}
               onChange={(e) => onUpdateMascot({ reminder: e.target.value })}
-              placeholder="喊「嘿缪斯 / Hey Muse」· 小爱原厂"
+              placeholder="喊「你好缪斯 / Hey Muse」· 小爱原厂"
             />
           </div>
         </div>

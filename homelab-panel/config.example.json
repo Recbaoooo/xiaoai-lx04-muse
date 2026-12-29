@@ -6,7 +6,10 @@
   },
   "display": {
     "mode": "desk",
-    "active_layout_id": "custom_desk"
+    "active_layout_id": "custom_desk",
+    "aura_mood": "auto",
+    "aura_surf": "pure",
+    "aura_font": "thin"
   },
   "theme": {
     "mode": "auto",
@@ -18,7 +21,7 @@
     "name": "Muse",
     "preset": "orb",
     "ambient_interval_sec": 60,
-    "reminder": "喊「嘿缪斯 / Hey Muse」· 小爱原厂"
+    "reminder": "喊「你好缪斯 / Hey Muse」· 小爱原厂"
   },
   "network": {
     "router_ssh_host": "",

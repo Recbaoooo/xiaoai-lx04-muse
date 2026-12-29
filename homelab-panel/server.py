@@ -142,16 +142,41 @@ DEFAULT_CUSTOM_LAYOUTS: list[dict[str, Any]] = [
     },
 ]
 
+ALLOWED_AURA_MOODS = ("auto", "aurora", "porcelain", "nebula", "dusk")
+ALLOWED_AURA_SURFS = ("pure", "veil")
+ALLOWED_AURA_FONTS = ("thin", "geo", "mono")
+
+
+def _resolve_aura_cfg(cfg: dict[str, Any]) -> dict[str, str]:
+    disp = cfg.get("display") if isinstance(cfg.get("display"), dict) else {}
+    mood = str(disp.get("aura_mood") or "auto").strip()
+    if mood not in ALLOWED_AURA_MOODS:
+        mood = "auto"
+    surf = str(disp.get("aura_surf") or "pure").strip()
+    if surf not in ALLOWED_AURA_SURFS:
+        surf = "pure"
+    font = str(disp.get("aura_font") or "thin").strip()
+    if font not in ALLOWED_AURA_FONTS:
+        font = "thin"
+    return {"mood": mood, "surf": surf, "font": font}
+
+
 DEFAULT_CONFIG: dict[str, Any] = {
     "weather": {"city": "北京", "lat": 39.9042, "lon": 116.4074},
-    "display": {"mode": "desk", "active_layout_id": "custom_desk"},
+    "display": {
+        "mode": "desk",
+        "active_layout_id": "custom_desk",
+        "aura_mood": "auto",
+        "aura_surf": "pure",
+        "aura_font": "thin",
+    },
     "layouts": DEFAULT_CUSTOM_LAYOUTS,
     "theme": {"mode": "auto", "day_start": "07:00", "night_start": "21:30", "night_brightness": 0.14},
     "mascot": {
         "name": "Muse",
         "preset": "orb",
         "ambient_interval_sec": 60,
-        "reminder": "喊「嘿缪斯 / Hey Muse」· 小爱原厂",
+        "reminder": "喊「你好缪斯 / Hey Muse」· 小爱原厂",
     },
     "network": dict(DEFAULT_NETWORK_CFG),
     "homelab": {"services": list(DEFAULT_HOMELAB_SERVICES)},
@@ -567,11 +592,11 @@ _state: dict[str, Any] = {
     "auto_return_at": 0.0,
     "busy": False,
     "audio_source": "",
-    "audio_seq": 0,
+    "audio_seq": int(time.time()),
     "audio_url": "",
     "audio_notify_end": False,
     "stop_seq": 0,
-    "cmd_seq": 0,
+    "cmd_seq": int(time.time()),
     "cmd_action": "",
     "lx04_last_seen": 0.0,
     "thinking_chime_file": "",
@@ -1314,8 +1339,11 @@ class ThemeReq(BaseModel):
 
 
 class DisplayReq(BaseModel):
-    mode: str = "toggle"
+    mode: str | None = None
     active_layout_id: str | None = None
+    aura_mood: str | None = None
+    aura_surf: str | None = None
+    aura_font: str | None = None
 
 
 class StateReq(BaseModel):
@@ -1349,14 +1377,20 @@ class TtsPreviewReq(BaseModel):
 
 @app.get("/")
 def index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
+    return FileResponse(
+        STATIC_DIR / "index.html",
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+    )
 
 
 @app.get("/admin")
 def admin_page() -> FileResponse:
     built = STATIC_DIR / "admin" / "index.html"
     if built.exists():
-        return FileResponse(built)
+        return FileResponse(
+            built,
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+        )
     raise HTTPException(status_code=404, detail="Admin UI not built. Run npm run build in homelab-panel/admin-web.")
 
 
@@ -1434,10 +1468,15 @@ async def update_config(request: Request) -> JSONResponse:
         tts_r = str(v_cfg.get("tts_rate") or "").strip()
         if not re.fullmatch(r"[+-]?\d{1,2}%", tts_r):
             v_cfg["tts_rate"] = str(old_v.get("tts_rate") or "+6%")
-        # Sanitize custom layouts and ensure active_layout_id exists
+        # Sanitize custom layouts and ensure active_layout_id and aura display prefs exist
         merged["layouts"] = _sanitize_layouts(merged.get("layouts"))
         active_id, _ = _resolve_active_layout(merged)
-        merged.setdefault("display", {})["active_layout_id"] = active_id
+        disp_cfg = merged.setdefault("display", {})
+        disp_cfg["active_layout_id"] = active_id
+        aura_cfg = _resolve_aura_cfg(merged)
+        disp_cfg["aura_mood"] = aura_cfg["mood"]
+        disp_cfg["aura_surf"] = aura_cfg["surf"]
+        disp_cfg["aura_font"] = aura_cfg["font"]
         _config.clear()
         _config.update(merged)
         _save_config(_config)
@@ -1534,6 +1573,7 @@ def dashboard(client: str | None = None) -> JSONResponse:
         "display_mode": disp_mode,
         "active_layout_id": active_layout_id,
         "active_layout": active_layout,
+        "aura": _resolve_aura_cfg(cfg),
         "auth_warning": auth_warning,
         "voice_token_enabled": bool(_OPTIONAL_API_TOKEN),
         "security": _security_status(),
@@ -1612,6 +1652,18 @@ def set_display(req: DisplayReq) -> JSONResponse:
         disp = _config.setdefault("display", {})
         layouts = _sanitize_layouts(_config.get("layouts"))
         _config["layouts"] = layouts
+        if req.aura_mood is not None:
+            if req.aura_mood not in ALLOWED_AURA_MOODS:
+                return JSONResponse({"ok": False, "error": "invalid aura_mood"}, status_code=400)
+            disp["aura_mood"] = req.aura_mood
+        if req.aura_surf is not None:
+            if req.aura_surf not in ALLOWED_AURA_SURFS:
+                return JSONResponse({"ok": False, "error": "invalid aura_surf"}, status_code=400)
+            disp["aura_surf"] = req.aura_surf
+        if req.aura_font is not None:
+            if req.aura_font not in ALLOWED_AURA_FONTS:
+                return JSONResponse({"ok": False, "error": "invalid aura_font"}, status_code=400)
+            disp["aura_font"] = req.aura_font
         if req.mode == "next_preset":
             cur_id = str(disp.get("active_layout_id") or "")
             ids = [l["id"] for l in layouts]
@@ -1622,8 +1674,15 @@ def set_display(req: DisplayReq) -> JSONResponse:
             disp["mode"] = "custom"
             disp["active_layout_id"] = ids[nxt_idx]
             _save_config(_config)
-            return JSONResponse({"ok": True, "mode": "custom", "active_layout_id": ids[nxt_idx]})
-        if req.mode == "toggle":
+            return JSONResponse({
+                "ok": True,
+                "mode": "custom",
+                "active_layout_id": ids[nxt_idx],
+                "aura": _resolve_aura_cfg(_config),
+            })
+        if req.mode is None:
+            nxt = cur if cur in ("desk", "living", "custom") else "desk"
+        elif req.mode == "toggle":
             cycle = {"desk": "living", "living": "custom", "custom": "desk"}
             nxt = cycle.get(cur, "living")
         elif req.mode in ("desk", "living", "custom"):
@@ -1636,8 +1695,12 @@ def set_display(req: DisplayReq) -> JSONResponse:
                 disp["active_layout_id"] = req.active_layout_id
         active_id, _ = _resolve_active_layout(_config)
         disp["active_layout_id"] = active_id
+        aura_out = _resolve_aura_cfg(_config)
+        disp["aura_mood"] = aura_out["mood"]
+        disp["aura_surf"] = aura_out["surf"]
+        disp["aura_font"] = aura_out["font"]
         _save_config(_config)
-    return JSONResponse({"ok": True, "mode": nxt, "active_layout_id": active_id})
+    return JSONResponse({"ok": True, "mode": nxt, "active_layout_id": active_id, "aura": aura_out})
 
 
 @app.post("/api/state")

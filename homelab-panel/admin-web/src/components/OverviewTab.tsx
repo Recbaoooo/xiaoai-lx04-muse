@@ -17,7 +17,8 @@ import {
   Volume2,
   Wifi,
 } from 'lucide-react';
-import type { DashboardData, DisplayMode, Lx04Action, MascotState, ThemeMode } from '../types';
+import { AURA_FONT_OPTIONS, AURA_MOOD_OPTIONS, AURA_SURF_OPTIONS } from '../layoutUtils';
+import type { AuraFont, AuraMood, AuraSurf, DashboardData, DisplayMode, Lx04Action, MascotState, ThemeMode } from '../types';
 
 interface OverviewTabProps {
   dashboard: DashboardData | null;
@@ -25,6 +26,7 @@ interface OverviewTabProps {
   onAction: (action: Lx04Action) => void;
   onDisplayMode: (mode: DisplayMode) => void;
   onThemeMode: (mode: ThemeMode) => void;
+  onAuraChange: (patch: { aura_mood?: AuraMood; aura_surf?: AuraSurf; aura_font?: AuraFont }) => void;
   onPreviewState: (state: MascotState) => void;
   onAskMuse: (text: string) => Promise<boolean>;
 }
@@ -45,6 +47,7 @@ export function OverviewTab({
   onAction,
   onDisplayMode,
   onThemeMode,
+  onAuraChange,
   onPreviewState,
   onAskMuse,
 }: OverviewTabProps) {
@@ -54,6 +57,14 @@ export function OverviewTab({
   const vb = dashboard?.voice_bridge;
   const displayIdx = Math.max(0, DISPLAY_OPTIONS.indexOf(dashboard?.display_mode ?? 'desk'));
   const themeIdx = Math.max(0, THEME_OPTIONS.indexOf(dashboard?.theme.mode ?? 'auto'));
+  const curAuraMood: AuraMood = dashboard?.aura?.mood ?? 'auto';
+  const curAuraSurf: AuraSurf = dashboard?.aura?.surf ?? 'pure';
+  const curAuraFont: AuraFont = dashboard?.aura?.font ?? 'thin';
+  const auraMoodIdx = Math.max(0, AURA_MOOD_OPTIONS.findIndex((o) => o.id === curAuraMood));
+  const auraSurfIdx = Math.max(0, AURA_SURF_OPTIONS.findIndex((o) => o.id === curAuraSurf));
+  const auraFontIdx = Math.max(0, AURA_FONT_OPTIONS.findIndex((o) => o.id === curAuraFont));
+  const auraMoodLabel = AURA_MOOD_OPTIONS[auraMoodIdx]?.shortLabel ?? '自动';
+  const auraSurfLabel = AURA_SURF_OPTIONS[auraSurfIdx]?.shortLabel ?? '纯无界';
   const rawState = dashboard?.muse.state ?? 'idle';
   const stateIdx = STATE_OPTIONS.indexOf(rawState === 'speaking' ? 'done' : rawState);
   const safeStateIdx = stateIdx >= 0 ? stateIdx : 0;
@@ -116,6 +127,9 @@ export function OverviewTab({
             </span>
             <span className="chip">
               {dashboard?.theme.effective === 'dark' ? '夜间深色' : '日间浅色'}
+            </span>
+            <span className="chip">
+              Aura · {auraMoodLabel} · {auraSurfLabel}
             </span>
           </div>
         </div>
@@ -291,9 +305,42 @@ export function OverviewTab({
             </div>
 
             <div className="seg-box">
+              <span className="seg-box-label">光场氛围</span>
+              <GlassSegmented
+                options={AURA_MOOD_OPTIONS.map((o) => o.shortLabel)}
+                value={auraMoodIdx}
+                size="sm"
+                onChange={(i) => onAuraChange({ aura_mood: AURA_MOOD_OPTIONS[i].id })}
+                aria-label="光场氛围"
+              />
+            </div>
+
+            <div className="seg-box">
+              <span className="seg-box-label">表面质感</span>
+              <GlassSegmented
+                options={AURA_SURF_OPTIONS.map((o) => o.shortLabel)}
+                value={auraSurfIdx}
+                size="sm"
+                onChange={(i) => onAuraChange({ aura_surf: AURA_SURF_OPTIONS[i].id })}
+                aria-label="表面质感"
+              />
+            </div>
+
+            <div className="seg-box">
+              <span className="seg-box-label">数字字形</span>
+              <GlassSegmented
+                options={AURA_FONT_OPTIONS.map((o) => o.label)}
+                value={auraFontIdx}
+                size="sm"
+                onChange={(i) => onAuraChange({ aura_font: AURA_FONT_OPTIONS[i].id })}
+                aria-label="数字字形"
+              />
+            </div>
+
+            <div className="seg-box">
               <span className="seg-box-label">形象动效预览</span>
               <GlassSegmented
-                options={['待机', '光球', '敲电脑', '星星']}
+                options={['待机', '聆听', '思考', '完成']}
                 value={safeStateIdx}
                 size="sm"
                 onChange={(i) => onPreviewState(STATE_OPTIONS[i])}

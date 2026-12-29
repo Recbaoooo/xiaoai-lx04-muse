@@ -19,6 +19,7 @@ import {
   previewMascotState,
   saveConfig,
   sendLx04Action,
+  setAuraConfig,
   setDisplayMode,
   setPanelTheme,
   triggerVoice,
@@ -31,6 +32,9 @@ import { OverviewTab } from './components/OverviewTab';
 import { TopBar } from './components/TopBar';
 import { VoiceTab } from './components/VoiceTab';
 import type {
+  AuraFont,
+  AuraMood,
+  AuraSurf,
   DashboardData,
   DisplayMode,
   EffectiveTheme,
@@ -156,7 +160,10 @@ export default function App() {
     if (!savedConfig || !draftConfig) return false;
     return (
       JSON.stringify(savedConfig.layouts) !== JSON.stringify(draftConfig.layouts) ||
-      savedConfig.display.active_layout_id !== draftConfig.display.active_layout_id
+      savedConfig.display.active_layout_id !== draftConfig.display.active_layout_id ||
+      savedConfig.display.aura_mood !== draftConfig.display.aura_mood ||
+      savedConfig.display.aura_surf !== draftConfig.display.aura_surf ||
+      savedConfig.display.aura_font !== draftConfig.display.aura_font
     );
   }, [savedConfig, draftConfig]);
 
@@ -172,7 +179,10 @@ export default function App() {
       JSON.stringify(savedConfig.theme) !== JSON.stringify(draftConfig.theme) ||
       JSON.stringify(savedConfig.mascot) !== JSON.stringify(draftConfig.mascot) ||
       JSON.stringify(savedConfig.network) !== JSON.stringify(draftConfig.network) ||
-      JSON.stringify(savedConfig.homelab) !== JSON.stringify(draftConfig.homelab)
+      JSON.stringify(savedConfig.homelab) !== JSON.stringify(draftConfig.homelab) ||
+      savedConfig.display.aura_mood !== draftConfig.display.aura_mood ||
+      savedConfig.display.aura_surf !== draftConfig.display.aura_surf ||
+      savedConfig.display.aura_font !== draftConfig.display.aura_font
     );
   }, [savedConfig, draftConfig]);
 
@@ -302,6 +312,61 @@ export default function App() {
     }
   };
 
+  const handleAuraInstantChange = async (patch: {
+    aura_mood?: AuraMood;
+    aura_surf?: AuraSurf;
+    aura_font?: AuraFont;
+  }) => {
+    try {
+      const res = await setAuraConfig(patch);
+      if (res.ok && res.aura) {
+        const nextAura = res.aura;
+        setSavedConfig((prev) =>
+          prev
+            ? {
+                ...prev,
+                display: {
+                  ...prev.display,
+                  aura_mood: nextAura.mood,
+                  aura_surf: nextAura.surf,
+                  aura_font: nextAura.font,
+                },
+              }
+            : prev,
+        );
+        setDraftConfig((prev) =>
+          prev
+            ? {
+                ...prev,
+                display: {
+                  ...prev.display,
+                  aura_mood: nextAura.mood,
+                  aura_surf: nextAura.surf,
+                  aura_font: nextAura.font,
+                },
+              }
+            : prev,
+        );
+        showToast('已同步 Aura 视觉样式至 LX04');
+        void refreshDashboard();
+      } else {
+        showToast(res.error ? `切换失败：${res.error}` : '切换失败', false);
+      }
+    } catch {
+      showToast('切换 Aura 视觉样式失败', false);
+    }
+  };
+
+  const handleUpdateDisplayAura = (patch: {
+    aura_mood?: AuraMood;
+    aura_surf?: AuraSurf;
+    aura_font?: AuraFont;
+  }) => {
+    setDraftConfig((prev) =>
+      prev ? { ...prev, display: { ...prev.display, ...patch } } : prev,
+    );
+  };
+
   const handlePreviewState = async (state: MascotState) => {
     try {
       await previewMascotState(state);
@@ -425,6 +490,7 @@ export default function App() {
             onAction={(a) => void handleAction(a)}
             onDisplayMode={(m) => void handleDisplayMode(m)}
             onThemeMode={(m) => void handleThemeMode(m)}
+            onAuraChange={(p) => void handleAuraInstantChange(p)}
             onPreviewState={(s) => void handlePreviewState(s)}
             onAskMuse={handleAskMuse}
           />
@@ -435,9 +501,13 @@ export default function App() {
             dashboard={dashboard}
             layouts={draftConfig.layouts ?? []}
             activeLayoutId={draftConfig.display.active_layout_id}
+            auraMood={draftConfig.display.aura_mood ?? dashboard?.aura?.mood ?? 'auto'}
+            auraSurf={draftConfig.display.aura_surf ?? dashboard?.aura?.surf ?? 'pure'}
+            auraFont={draftConfig.display.aura_font ?? dashboard?.aura?.font ?? 'thin'}
             isCustomModeActive={dashboard?.display_mode === 'custom'}
             saving={saving}
             onChangeLayouts={handleChangeLayouts}
+            onUpdateAura={handleUpdateDisplayAura}
             onSaveAndPush={() => void handleSaveAndPushLayout()}
             onToast={showToast}
           />
@@ -456,6 +526,7 @@ export default function App() {
           <DisplayTab
             dashboard={dashboard}
             config={draftConfig}
+            onUpdateDisplayAura={handleUpdateDisplayAura}
             onUpdateWeather={handleUpdateWeather}
             onUpdateTheme={handleUpdateTheme}
             onUpdateMascot={handleUpdateMascot}

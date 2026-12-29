@@ -1,5 +1,9 @@
 import type {
   ApiOkResponse,
+  AuraConfig,
+  AuraFont,
+  AuraMood,
+  AuraSurf,
   BackgroundItem,
   DashboardData,
   DisplayMode,
@@ -52,12 +56,20 @@ export function triggerVoice(): Promise<ApiOkResponse> {
 export function setDisplayMode(
   mode: DisplayMode,
   activeLayoutId?: string,
-): Promise<{ ok: boolean; mode?: DisplayMode; active_layout_id?: string }> {
+): Promise<{ ok: boolean; mode?: DisplayMode; active_layout_id?: string; aura?: AuraConfig }> {
   const body: { mode: DisplayMode; active_layout_id?: string } = { mode };
   if (activeLayoutId !== undefined) {
     body.active_layout_id = activeLayoutId;
   }
   return requestJson('POST', '/api/display', body);
+}
+
+export function setAuraConfig(patch: {
+  aura_mood?: AuraMood;
+  aura_surf?: AuraSurf;
+  aura_font?: AuraFont;
+}): Promise<{ ok: boolean; aura?: AuraConfig; error?: string }> {
+  return requestJson('POST', '/api/display', patch);
 }
 
 export function setPanelTheme(mode: ThemeMode): Promise<{ ok: boolean; mode?: ThemeMode; effective?: 'light' | 'dark' }> {

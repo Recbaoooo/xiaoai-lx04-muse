@@ -18,6 +18,9 @@ import {
 } from 'lucide-react';
 import { deleteBackground, fetchBackgrounds, uploadBackground } from '../api';
 import {
+  AURA_FONT_OPTIONS,
+  AURA_MOOD_OPTIONS,
+  AURA_SURF_OPTIONS,
   BOTTOM_BAR_CATALOG,
   BOTTOM_BAR_META_MAP,
   CANVAS_H_FULL,
@@ -34,6 +37,7 @@ import {
   calcWidgetRect,
   clampNum,
   findFreeSlot,
+  getAuraFontSpec,
   getGridMetrics,
   hasCollision,
   makeLayoutId,
@@ -41,9 +45,14 @@ import {
   normalizeBackground,
   normalizeBottomBarItems,
   normalizeWidgetButtons,
+  resolveAuraPalette,
   resolveBgTone,
+  type AuraMoodPalette,
 } from '../layoutUtils';
 import type {
+  AuraFont,
+  AuraMood,
+  AuraSurf,
   BackgroundItem,
   BackgroundTextTone,
   BackgroundType,
@@ -60,9 +69,13 @@ interface LayoutTabProps {
   dashboard: DashboardData | null;
   layouts: LayoutPreset[];
   activeLayoutId: string;
+  auraMood: AuraMood;
+  auraSurf: AuraSurf;
+  auraFont: AuraFont;
   isCustomModeActive: boolean;
   saving: boolean;
   onChangeLayouts: (nextLayouts: LayoutPreset[], nextActiveId: string) => void;
+  onUpdateAura: (patch: { aura_mood?: AuraMood; aura_surf?: AuraSurf; aura_font?: AuraFont }) => void;
   onSaveAndPush: () => void;
   onToast: (msg: string, ok?: boolean) => void;
 }
@@ -121,23 +134,58 @@ function cropImageTo800x480(file: File): Promise<string> {
   });
 }
 
+function renderClockParts(timeStr: string, accColor: string) {
+  const parts = String(timeStr || '--:--').split(':');
+  if (parts.length === 2) {
+    return (
+      <>
+        <span>{parts[0]}</span>
+        <span style={{ color: accColor, margin: '0 0.035em', opacity: 0.85 }}>:</span>
+        <span>{parts[1]}</span>
+      </>
+    );
+  }
+  return timeStr;
+}
+
+function calcTempDotPct(temp?: string, low?: string, high?: string): number {
+  const t = parseFloat(String(temp ?? ''));
+  const lo = parseFloat(String(low ?? ''));
+  const hi = parseFloat(String(high ?? ''));
+  if (Number.isNaN(t) || Number.isNaN(lo) || Number.isNaN(hi) || hi <= lo) return 50;
+  return clampNum(((t - lo) / (hi - lo)) * 100, 6, 94);
+}
+
 function renderWidgetPreviewContent(
   w: LayoutWidget,
   rect: { width: number; height: number },
   dashboard: DashboardData | null,
   textTone: 'light' | 'dark',
   hasCustomBg: boolean,
+  palette: AuraMoodPalette,
+  fontSpec: { family: string; weight: number; letterSpacing: string },
 ) {
   const isLightText = textTone === 'light';
   const fs = typeof w.font_scale === 'number' && w.font_scale > 0 ? w.font_scale : 1.0;
-  const muted = isLightText ? 'rgba(226,232,240,0.84)' : '#334155';
-  const dotGreen = isLightText ? '#34D399' : '#10B981';
-  const dotTeal = isLightText ? '#38BDF8' : '#0EA5A4';
-  const dotRed = '#EF4444';
-  const trackBg = isLightText ? 'rgba(255,255,255,0.22)' : '#CBD5E1';
-  const badgeBg = isLightText ? 'rgba(255,255,255,0.16)' : '#E2E8F0';
-  const badgeFg = isLightText ? '#FFFFFF' : '#0F172A';
-  const borderCol = isLightText ? 'rgba(255,255,255,0.34)' : '#CBD5E1';
+  const muted = hasCustomBg ? (isLightText ? 'rgba(248,250,252,0.82)' : 'rgba(15,23,42,0.72)') : palette.ink2;
+  const acc = hasCustomBg ? (isLightText ? '#5CE1E6' : '#0284C7') : palette.acc;
+  const acc2 = hasCustomBg ? (isLightText ? '#60A5FA' : '#0D9488') : palette.acc2;
+  const dotGreen = isLightText ? '#34D399' : '#059669';
+  const dotRed = isLightText ? '#F87171' : '#DC2626';
+  const trackBg = isLightText ? 'rgba(255,255,255,0.16)' : 'rgba(15,23,42,0.12)';
+  const pillBg = hasCustomBg ? (isLightText ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.68)') : palette.pill;
+  const badgeFg = isLightText ? '#F8FAFC' : '#0F172A';
+  const borderCol = hasCustomBg ? (isLightText ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.14)') : palette.line;
+  const aqiBg = isLightText ? 'rgba(52,211,153,0.18)' : 'rgba(16,185,129,0.14)';
+  const aqiFg = isLightText ? '#6EE7B7' : '#047857';
+  const halo1 = hasCustomBg ? (isLightText ? 'rgba(56,189,248,0.22)' : 'rgba(56,189,248,0.16)') : palette.halo1;
+  const halo2 = hasCustomBg ? (isLightText ? 'rgba(45,212,191,0.11)' : 'rgba(251,191,36,0.10)') : palette.halo2;
+  const dispStyle = {
+    fontFamily: fontSpec.family,
+    fontWeight: fontSpec.weight,
+    letterSpacing: fontSpec.letterSpacing,
+    fontVariantNumeric: 'tabular-nums' as const,
+  };
 
   const dDate = dashboard?.date ?? '12月27日';
   const dTime = dashboard?.time ?? '15:30';
@@ -148,6 +196,10 @@ function renderWidgetPreviewContent(
   const net = dashboard?.network;
   const lab = dashboard?.homelab;
   const muse = dashboard?.muse;
+  const mascotUrl =
+    isLightText && muse?.media?.has_night_idle && muse?.media?.idle_night_url
+      ? muse.media.idle_night_url
+      : muse?.media?.idle_url || '/media/mascot/idle';
 
   if (w.type === 'clock') {
     const stacked = rect.width < 290 && rect.height >= 96;
@@ -155,8 +207,8 @@ function renderWidgetPreviewContent(
     const clockSz = stacked
       ? Math.round(clampNum(Math.min(rect.width * 0.3, rect.height * 0.42), 28, 112) * fs)
       : Math.round(clampNum(Math.min(rect.height * 0.68, rect.width * (showMeta ? 0.185 : 0.24)), 30, 128) * fs);
-    const weekSz = Math.round(clampNum(clockSz * 0.27, 13, 26));
-    const subSz = Math.round(clampNum(clockSz * 0.19, 11, 19));
+    const weekSz = Math.round(clampNum(clockSz * 0.25, 13, 24));
+    const subSz = Math.round(clampNum(clockSz * 0.18, 11, 18));
     const showSub = rect.height >= 64;
     return (
       <div
@@ -172,33 +224,31 @@ function renderWidgetPreviewContent(
       >
         <div
           style={{
+            ...dispStyle,
             fontSize: `${clockSz}px`,
-            fontWeight: 800,
-            lineHeight: 0.92,
-            letterSpacing: '-2px',
-            fontVariantNumeric: 'tabular-nums',
+            lineHeight: 0.94,
             whiteSpace: 'nowrap',
           }}
         >
-          {dTime}
+          {renderClockParts(dTime, acc)}
         </div>
         {showMeta && (
           <div
             style={{
-              marginLeft: stacked ? 0 : '14px',
-              paddingLeft: stacked ? 0 : '14px',
-              borderLeft: stacked ? 'none' : `2px solid ${borderCol}`,
+              marginLeft: stacked ? 0 : '16px',
+              paddingLeft: stacked ? 0 : '16px',
+              borderLeft: stacked ? 'none' : `1px solid ${borderCol}`,
               marginTop: stacked ? '6px' : 0,
               textAlign: stacked ? 'center' : 'left',
               minWidth: 0,
               overflow: 'hidden',
             }}
           >
-            <div style={{ fontSize: `${weekSz}px`, fontWeight: 800, lineHeight: 1.22, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <div style={{ fontSize: `${weekSz}px`, fontWeight: 600, lineHeight: 1.24, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {dWeek}
             </div>
             {showSub && (
-              <div style={{ marginTop: '4px', fontSize: `${subSz}px`, fontWeight: 600, color: muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              <div style={{ marginTop: '4px', fontSize: `${subSz}px`, fontWeight: 500, color: muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {dSub}
               </div>
             )}
@@ -214,15 +264,13 @@ function renderWidgetPreviewContent(
       <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
         <div
           style={{
+            ...dispStyle,
             fontSize: `${timeSz}px`,
-            fontWeight: 800,
-            lineHeight: 0.92,
-            letterSpacing: '-2px',
-            fontVariantNumeric: 'tabular-nums',
+            lineHeight: 0.94,
             whiteSpace: 'nowrap',
           }}
         >
-          {dTime}
+          {renderClockParts(dTime, acc)}
         </div>
       </div>
     );
@@ -235,7 +283,7 @@ function renderWidgetPreviewContent(
       const tail = rect.width < 340 ? (dashboard?.lunar || dashboard?.city || '') : dSub;
       return (
         <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', overflow: 'hidden' }}>
-          <div style={{ fontSize: `${dLineSz}px`, fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <div style={{ fontSize: `${dLineSz}px`, fontWeight: 600, letterSpacing: '0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {`${dDate} ${dWeekday}${tail ? ` · ${tail}` : ''}`}
           </div>
         </div>
@@ -245,11 +293,11 @@ function renderWidgetPreviewContent(
     const dSubSz = Math.round(clampNum(dMainSz * 0.72, 12, 22));
     return (
       <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'center', overflow: 'hidden' }}>
-        <div style={{ fontSize: `${dMainSz}px`, fontWeight: 800, lineHeight: 1.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+        <div style={{ fontSize: `${dMainSz}px`, fontWeight: 600, lineHeight: 1.2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
           {`${dDate} ${dWeekday}`}
         </div>
         {rect.height >= 64 && (
-          <div style={{ marginTop: '4px', fontSize: `${dSubSz}px`, fontWeight: 600, color: muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <div style={{ marginTop: '4px', fontSize: `${dSubSz}px`, fontWeight: 500, color: muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {dSub}
           </div>
         )}
@@ -262,10 +310,10 @@ function renderWidgetPreviewContent(
     const isCompactSq = rect.width < 240 && rect.height >= 92;
     const pText = String(wx?.precip_text ?? '无降水').replace('今日', '');
     if (isWideSingle) {
-      const wiSz = Math.round(clampNum(rect.height * 0.62 * fs, 24, Math.min(48, Math.round(rect.height * 0.74))));
-      const wtSz = Math.round(clampNum(rect.height * 0.5 * fs, 20, Math.min(38, Math.round(rect.height * 0.6))));
-      const wcSz = Math.round(clampNum(wtSz * 0.56, 13, 21));
-      const wmSz = Math.round(clampNum(wtSz * 0.46, 12, 17));
+      const wiSz = Math.round(clampNum(rect.height * 0.62 * fs, 24, Math.min(46, Math.round(rect.height * 0.72))));
+      const wtSz = Math.round(clampNum(rect.height * 0.5 * fs, 20, Math.min(36, Math.round(rect.height * 0.58))));
+      const wcSz = Math.round(clampNum(wtSz * 0.54, 13, 20));
+      const wmSz = Math.round(clampNum(wtSz * 0.44, 12, 16));
       const parts: string[] = [];
       if (rect.width >= 660 && dashboard?.city) parts.push(dashboard.city);
       if (rect.width >= 540) parts.push(pText);
@@ -275,28 +323,28 @@ function renderWidgetPreviewContent(
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', height: '100%', overflow: 'hidden' }}>
           <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0, whiteSpace: 'nowrap' }}>
             <CloudSun size={wiSz} color="#F59E0B" style={{ flexShrink: 0, marginRight: '8px' }} />
-            <span style={{ fontSize: `${wtSz}px`, fontWeight: 800, lineHeight: 1, fontVariantNumeric: 'tabular-nums', marginRight: '8px' }}>
+            <span style={{ ...dispStyle, fontSize: `${wtSz}px`, lineHeight: 1, marginRight: '8px' }}>
               {wx?.temp ?? '--'}°
             </span>
-            <span style={{ fontSize: `${wcSz}px`, fontWeight: 800, marginRight: '8px' }}>{wx?.condition ?? '晴'}</span>
-            <span style={{ fontSize: `${wmSz}px`, fontWeight: 700, opacity: 0.85, marginRight: '8px' }}>
-              {wx?.high ?? '--'}°/{wx?.low ?? '--'}°
+            <span style={{ fontSize: `${wcSz}px`, fontWeight: 600, marginRight: '8px' }}>{wx?.condition ?? '晴'}</span>
+            <span style={{ fontSize: `${wmSz}px`, fontWeight: 500, color: muted, marginRight: '8px' }}>
+              {wx?.low ?? '--'}°/{wx?.high ?? '--'}°
             </span>
             <span
               style={{
-                fontSize: `${Math.max(11, wmSz - 1)}px`,
-                fontWeight: 700,
-                padding: '2px 7px',
-                borderRadius: '9px',
-                background: '#10B98126',
-                color: dotGreen,
+                fontSize: `${Math.max(10.5, wmSz - 1)}px`,
+                fontWeight: 600,
+                padding: '2px 8px',
+                borderRadius: '999px',
+                background: aqiBg,
+                color: aqiFg,
               }}
             >
               {wx?.aqi_label ?? '空气优'}{wx?.aqi ? ` ${wx.aqi}` : ''}
             </span>
           </div>
           {rect.width >= 420 && (
-            <div style={{ minWidth: 0, marginLeft: '12px', fontSize: `${wmSz}px`, fontWeight: 600, color: muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textAlign: 'right' }}>
+            <div style={{ minWidth: 0, marginLeft: '12px', fontSize: `${wmSz}px`, fontWeight: 500, color: muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textAlign: 'right' }}>
               {parts.join(' · ')}
             </div>
           )}
@@ -305,130 +353,208 @@ function renderWidgetPreviewContent(
     }
 
     if (isCompactSq) {
-      const ciSz = Math.round(clampNum(rect.height * 0.34 * fs, 28, 48));
-      const ctSz = Math.round(clampNum(rect.height * 0.28 * fs, 24, 42));
-      const cmSz = Math.round(clampNum(13.5 * fs, 12, 17));
+      const ciSz = Math.round(clampNum(rect.height * 0.34 * fs, 28, 46));
+      const ctSz = Math.round(clampNum(rect.height * 0.28 * fs, 24, 40));
+      const cmSz = Math.round(clampNum(13.5 * fs, 12, 16));
       return (
         <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', width: '100%', height: '100%', overflow: 'hidden' }}>
           <div style={{ display: 'flex', alignItems: 'center', whiteSpace: 'nowrap' }}>
             <CloudSun size={ciSz} color="#F59E0B" style={{ flexShrink: 0, marginRight: '6px' }} />
-            <span style={{ fontSize: `${ctSz}px`, fontWeight: 800, lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>
+            <span style={{ ...dispStyle, fontSize: `${ctSz}px`, lineHeight: 1 }}>
               {wx?.temp ?? '--'}°
             </span>
           </div>
-          <div style={{ marginTop: '6px', fontSize: `${cmSz}px`, fontWeight: 700, opacity: 0.86, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {wx?.condition ?? '晴'} · {wx?.high ?? '--'}°/{wx?.low ?? '--'}°
+          <div style={{ marginTop: '6px', fontSize: `${cmSz}px`, fontWeight: 500, color: muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {wx?.condition ?? '晴'} · {wx?.low ?? '--'}°/{wx?.high ?? '--'}°
           </div>
         </div>
       );
     }
 
-    const iconSz = Math.round(clampNum(Math.min(rect.height * 0.56, rect.width * 0.16), 28, 66) * fs);
-    const tempSz = Math.round(clampNum(Math.min(rect.height * 0.44, rect.width * 0.13), 22, 62) * fs);
-    const condSz = Math.round(clampNum(tempSz * 0.42, 13, 24));
-    const metaSz = Math.round(clampNum(tempSz * 0.34, 11, 18));
+    const iconSz = Math.round(clampNum(Math.min(rect.height * 0.54, rect.width * 0.15), 28, 60) * fs);
+    const tempSz = Math.round(clampNum(Math.min(rect.height * 0.44, rect.width * 0.13), 24, 58) * fs);
+    const condSz = Math.round(clampNum(tempSz * 0.4, 13, 22));
+    const metaSz = Math.round(clampNum(tempSz * 0.32, 11, 16));
+    const showRange = rect.height >= 108 && rect.width >= 260;
     const showDetail = rect.height >= 92 && rect.width >= 280;
     const showAqi = rect.width >= 240;
     const cityPrefix = rect.width >= 420 && dashboard?.city ? `${dashboard.city} · ` : '';
+    const dotPct = calcTempDotPct(wx?.temp, wx?.low, wx?.high);
     return (
-      <div style={{ display: 'flex', alignItems: 'center', width: '100%', overflow: 'hidden' }}>
-        <CloudSun
-          size={iconSz}
-          color="#F59E0B"
-          style={{ flexShrink: 0, marginRight: '10px' }}
-        />
-        <span style={{ fontSize: `${tempSz}px`, fontWeight: 800, lineHeight: 1, fontVariantNumeric: 'tabular-nums', marginRight: '10px', flexShrink: 0 }}>
-          {wx?.temp ?? '--'}°
-        </span>
-        <div style={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', whiteSpace: 'nowrap', overflow: 'hidden' }}>
-            <span style={{ fontSize: `${condSz}px`, fontWeight: 800 }}>{wx?.condition ?? '晴'}</span>
-            {rect.width >= 300 && (
-              <span style={{ fontSize: `${metaSz}px`, fontWeight: 700, opacity: 0.85 }}>
-                {wx?.high ?? '--'}°/{wx?.low ?? '--'}°
-              </span>
-            )}
-            {showAqi && (
-              <span
-                style={{
-                  fontSize: `${Math.max(11, metaSz - 1)}px`,
-                  fontWeight: 700,
-                  padding: '2px 7px',
-                  borderRadius: '9px',
-                  background: '#10B98126',
-                  color: dotGreen,
-                }}
-              >
-                {wx?.aqi_label ?? '空气优'}{wx?.aqi ? ` ${wx.aqi}` : ''}
-              </span>
+      <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', width: '100%', height: '100%', overflow: 'hidden' }}>
+        <div style={{ display: 'flex', alignItems: 'center', width: '100%', overflow: 'hidden' }}>
+          <CloudSun
+            size={iconSz}
+            color="#F59E0B"
+            style={{ flexShrink: 0, marginRight: '10px' }}
+          />
+          <span style={{ ...dispStyle, fontSize: `${tempSz}px`, lineHeight: 1, marginRight: '10px', flexShrink: 0 }}>
+            {wx?.temp ?? '--'}°
+          </span>
+          <div style={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', whiteSpace: 'nowrap', overflow: 'hidden' }}>
+              <span style={{ fontSize: `${condSz}px`, fontWeight: 600 }}>{wx?.condition ?? '晴'}</span>
+              {rect.width >= 300 && !showRange && (
+                <span style={{ fontSize: `${metaSz}px`, fontWeight: 500, color: muted }}>
+                  {wx?.low ?? '--'}°/{wx?.high ?? '--'}°
+                </span>
+              )}
+              {showAqi && (
+                <span
+                  style={{
+                    fontSize: `${Math.max(10.5, metaSz - 1)}px`,
+                    fontWeight: 600,
+                    padding: '2px 8px',
+                    borderRadius: '999px',
+                    background: aqiBg,
+                    color: aqiFg,
+                  }}
+                >
+                  {wx?.aqi_label ?? '空气优'}{wx?.aqi ? ` ${wx.aqi}` : ''}
+                </span>
+              )}
+            </div>
+            {showDetail && (
+              <div style={{ marginTop: '4px', fontSize: `${metaSz}px`, fontWeight: 500, color: muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {cityPrefix}{pText} · 湿 {wx?.humidity ?? '--'} · {wx?.wind ?? '--'}
+              </div>
             )}
           </div>
-          {showDetail && (
-            <div style={{ marginTop: '4px', fontSize: `${metaSz}px`, fontWeight: 600, color: muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {cityPrefix}{pText} · 湿 {wx?.humidity ?? '--'} · {wx?.wind ?? '--'}
-            </div>
-          )}
         </div>
+        {showRange && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '10px', width: '100%' }}>
+            <span style={{ fontSize: '12px', fontWeight: 500, color: muted, fontVariantNumeric: 'tabular-nums' }}>{wx?.low ?? '--'}°</span>
+            <div style={{ position: 'relative', flex: 1, height: '4px', borderRadius: '99px', background: trackBg }}>
+              <div style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, borderRadius: '99px', background: 'linear-gradient(90deg, #38BDF8 0%, #5CE1E6 50%, #FBBF24 100%)', opacity: 0.78 }} />
+              <div
+                style={{
+                  position: 'absolute',
+                  top: '50%',
+                  left: `${dotPct.toFixed(1)}%`,
+                  width: '9px',
+                  height: '9px',
+                  borderRadius: '50%',
+                  background: '#FFFFFF',
+                  transform: 'translate(-50%, -50%)',
+                  boxShadow: `0 0 8px ${acc}`,
+                }}
+              />
+            </div>
+            <span style={{ fontSize: '12px', fontWeight: 500, color: muted, fontVariantNumeric: 'tabular-nums' }}>{wx?.high ?? '--'}°</span>
+          </div>
+        )}
       </div>
     );
   }
 
   if (w.type === 'mascot') {
+    const isHorizMascot = rect.height < 116 && rect.width >= 220;
+    if (isHorizMascot) {
+      const hSz = Math.round(clampNum(rect.height - 18, 48, 86));
+      return (
+        <div style={{ display: 'flex', alignItems: 'center', width: '100%', height: '100%', padding: '0 8px', gap: '12px', overflow: 'hidden' }}>
+          <div
+            style={{
+              width: `${hSz}px`,
+              height: `${hSz}px`,
+              borderRadius: '50%',
+              overflow: 'hidden',
+              background: '#FFFFFF',
+              flexShrink: 0,
+              boxShadow: `0 0 20px ${halo1}`,
+            }}
+          >
+            <img
+              src={mascotUrl}
+              alt={muse?.name || 'Muse'}
+              draggable={false}
+              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', pointerEvents: 'none' }}
+            />
+          </div>
+          <div style={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '15px', fontWeight: 600 }}>
+              <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: muse?.online === false ? dotRed : dotGreen, flexShrink: 0 }} />
+              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {muse?.online === false ? `${muse?.name || 'Muse'}离线` : `${muse?.name || 'Muse'}在线`}
+              </span>
+            </div>
+            <div style={{ marginTop: '3px', fontSize: '12px', color: muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {muse?.reminder || '喊「你好缪斯 / Hey Muse」'}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     const showRemind = rect.height >= 220 && rect.width >= 210;
     const reserveH = showRemind ? 72 : rect.height >= 160 ? 44 : 18;
-    const stageSz = Math.round(clampNum(Math.min(rect.width - 20, rect.height - reserveH), 72, 270));
-    const pillSz = Math.round(clampNum(15 * fs, 12, 20));
-    const remSz = Math.round(clampNum(13 * fs, 11, 17));
+    const stageSz = Math.round(clampNum(Math.min(rect.width - 24, rect.height - reserveH), 72, 250));
+    const pillSz = Math.round(clampNum(14 * fs, 12, 18));
+    const remSz = Math.round(clampNum(12.5 * fs, 11, 16));
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', position: 'relative' }}>
         <div
           style={{
-            width: `${stageSz}px`,
-            height: `${stageSz}px`,
-            borderRadius: '50%',
-            overflow: 'hidden',
-            background: '#FFFFFF',
+            position: 'relative',
+            width: `${stageSz + 22}px`,
+            height: `${stageSz + 22}px`,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
             flexShrink: 0,
-            boxShadow: '0 4px 16px rgba(0,0,0,0.12)',
           }}
         >
-          <img
-            src={muse?.media?.idle_url || '/media/mascot/idle'}
-            alt={muse?.name || 'Muse'}
-            draggable={false}
-            style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block', pointerEvents: 'none' }}
+          <div
+            style={{
+              position: 'absolute',
+              inset: '-14%',
+              borderRadius: '50%',
+              background: `radial-gradient(circle at 50% 50%, ${halo1} 0%, ${halo2} 42%, transparent 72%)`,
+              pointerEvents: 'none',
+            }}
           />
+          <div
+            style={{
+              position: 'relative',
+              width: `${stageSz}px`,
+              height: `${stageSz}px`,
+              borderRadius: '50%',
+              overflow: 'hidden',
+              background: '#FFFFFF',
+              flexShrink: 0,
+            }}
+          >
+            <img
+              src={mascotUrl}
+              alt={muse?.name || 'Muse'}
+              draggable={false}
+              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', pointerEvents: 'none' }}
+            />
+          </div>
         </div>
         {rect.height >= 160 && (
           <div
             style={{
-              marginTop: '8px',
+              marginTop: '6px',
               padding: '4px 12px',
-              borderRadius: '16px',
+              borderRadius: '999px',
               fontSize: `${pillSz}px`,
-              fontWeight: 700,
+              fontWeight: 600,
               display: 'inline-flex',
               alignItems: 'center',
               gap: '6px',
-              background: hasCustomBg
-                ? isLightText
-                  ? 'rgba(15,23,42,0.72)'
-                  : 'rgba(255,255,255,0.86)'
-                : isLightText
-                  ? '#161E2E'
-                  : '#EFF6FF',
-              border: `1.5px solid ${isLightText ? (hasCustomBg ? 'rgba(255,255,255,0.28)' : '#2D3B56') : '#BFDBFE'}`,
-              color: isLightText ? '#FFFFFF' : '#1E3A8A',
+              background: pillBg,
+              color: badgeFg,
               whiteSpace: 'nowrap',
             }}
           >
-            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: muse?.online === false ? dotRed : dotGreen }} />
+            <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: muse?.online === false ? dotRed : dotGreen }} />
             <span>{muse?.online === false ? `${muse?.name || 'Muse'}离线` : `${muse?.name || 'Muse'}在线`}</span>
           </div>
         )}
         {showRemind && (
-          <div style={{ marginTop: '6px', fontSize: `${remSz}px`, fontWeight: 600, opacity: 0.72, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {muse?.reminder || '喊「嘿缪斯 / Hey Muse」'}
+          <div style={{ marginTop: '6px', fontSize: `${remSz}px`, fontWeight: 500, color: muted, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {muse?.reminder || '喊「你好缪斯 / Hey Muse」'}
           </div>
         )}
       </div>
@@ -436,29 +562,29 @@ function renderWidgetPreviewContent(
   }
 
   if (w.type === 'network') {
-    const nTitleSz = Math.round(clampNum(15 * fs, 12, 20));
+    const nTitleSz = Math.round(clampNum(14 * fs, 12, 18));
     const nCoef = rect.width < 220 ? 0.076 : 0.088;
-    const nRateSz = Math.round(clampNum(Math.min(rect.width * nCoef, rect.height * 0.22), 13, 30) * fs);
-    const nSubSz = Math.round(clampNum(13 * fs, 11, 16));
+    const nRateSz = Math.round(clampNum(Math.min(rect.width * nCoef, rect.height * 0.22), 13, 28) * fs);
+    const nSubSz = Math.round(clampNum(12.5 * fs, 11, 15));
     const dUnit = (net?.down_unit ?? 'K/s').replace('/s', '');
     const uUnit = (net?.up_unit ?? 'K/s').replace('/s', '');
     return (
       <div style={{ width: '100%' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: `${nTitleSz}px`, fontWeight: 800 }}>
-            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: net?.online === false ? dotRed : dotGreen }} />
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: `${nTitleSz}px`, fontWeight: 600, color: muted }}>
+            <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: net?.online === false ? dotRed : dotGreen }} />
             网络
           </span>
-          <span style={{ fontSize: `${Math.max(11, nTitleSz - 2)}px`, fontWeight: 700, padding: '2px 8px', borderRadius: '9px', background: badgeBg, color: badgeFg }}>
+          <span style={{ fontSize: `${Math.max(11, nTitleSz - 2)}px`, fontWeight: 600, padding: '2px 8px', borderRadius: '999px', background: pillBg, color: badgeFg }}>
             {net?.latency_ms != null ? `${net.latency_ms}ms` : '--ms'}
           </span>
         </div>
-        <div style={{ display: 'flex', gap: '7px', fontSize: `${nRateSz}px`, fontWeight: 800, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden' }}>
-          <span><span style={{ color: dotTeal }}>↓</span>{net?.down_val ?? '0'}<small style={{ fontSize: '0.65em', opacity: 0.72 }}>{dUnit}</small></span>
-          <span><span style={{ color: dotTeal }}>↑</span>{net?.up_val ?? '0'}<small style={{ fontSize: '0.65em', opacity: 0.72 }}>{uUnit}</small></span>
+        <div style={{ display: 'flex', gap: '9px', fontSize: `${nRateSz}px`, fontWeight: 500, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden' }}>
+          <span><span style={{ color: acc }}>↓</span>{net?.down_val ?? '0'}<small style={{ fontSize: '0.62em', color: muted, marginLeft: '1px' }}>{dUnit}</small></span>
+          <span><span style={{ color: acc2 }}>↑</span>{net?.up_val ?? '0'}<small style={{ fontSize: '0.62em', color: muted, marginLeft: '1px' }}>{uUnit}</small></span>
         </div>
         {rect.height >= 96 && (
-          <div style={{ marginTop: '5px', fontSize: `${nSubSz}px`, fontWeight: 600, color: muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <div style={{ marginTop: '5px', fontSize: `${nSubSz}px`, fontWeight: 500, color: muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {net?.router_ok ? `${net.devices} 台在线 · 路由正常` : '连接软路由…'}
           </div>
         )}
@@ -467,33 +593,29 @@ function renderWidgetPreviewContent(
   }
 
   if (w.type === 'homelab') {
-    const lTitleSz = Math.round(clampNum(15 * fs, 12, 20));
-    const lRowSz = Math.round(clampNum(13.5 * fs, 11, 18));
+    const lTitleSz = Math.round(clampNum(14 * fs, 12, 18));
+    const lRowSz = Math.round(clampNum(13 * fs, 11, 16));
     const cpu = lab?.cpu_pct ?? 0;
     const mem = lab?.mem_pct ?? 0;
     return (
       <div style={{ width: '100%' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: `${lTitleSz}px`, fontWeight: 800, marginBottom: '6px' }}>
-          <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: dotTeal }} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: `${lTitleSz}px`, fontWeight: 600, color: muted, marginBottom: '10px' }}>
+          <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: acc }} />
           Homelab
         </div>
-        <div style={{ marginBottom: '7px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: `${lRowSz}px`, fontWeight: 700, marginBottom: '3px' }}>
-            <span>CPU</span>
-            <span>{cpu}%</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '9px', fontSize: `${lRowSz}px`, fontVariantNumeric: 'tabular-nums' }}>
+          <span style={{ width: '32px', color: muted, fontWeight: 500 }}>CPU</span>
+          <div style={{ flex: 1, height: '3px', borderRadius: '99px', background: trackBg, overflow: 'hidden' }}>
+            <div style={{ width: `${Math.max(4, Math.min(100, cpu))}%`, height: '100%', borderRadius: '99px', background: `linear-gradient(90deg, ${acc}, ${acc2})` }} />
           </div>
-          <div style={{ width: '100%', height: '7px', borderRadius: '4px', background: trackBg, overflow: 'hidden' }}>
-            <div style={{ width: `${Math.max(4, Math.min(100, cpu))}%`, height: '100%', borderRadius: '4px', background: '#2563EB' }} />
-          </div>
+          <span style={{ width: '34px', textAlign: 'right', fontWeight: 600 }}>{cpu}%</span>
         </div>
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: `${lRowSz}px`, fontWeight: 700, marginBottom: '3px' }}>
-            <span>内存</span>
-            <span>{mem}%</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: `${lRowSz}px`, fontVariantNumeric: 'tabular-nums' }}>
+          <span style={{ width: '32px', color: muted, fontWeight: 500 }}>内存</span>
+          <div style={{ flex: 1, height: '3px', borderRadius: '99px', background: trackBg, overflow: 'hidden' }}>
+            <div style={{ width: `${Math.max(4, Math.min(100, mem))}%`, height: '100%', borderRadius: '99px', background: `linear-gradient(90deg, ${dotGreen}, ${acc})` }} />
           </div>
-          <div style={{ width: '100%', height: '7px', borderRadius: '4px', background: trackBg, overflow: 'hidden' }}>
-            <div style={{ width: `${Math.max(4, Math.min(100, mem))}%`, height: '100%', borderRadius: '4px', background: '#0EA5A4' }} />
-          </div>
+          <span style={{ width: '34px', textAlign: 'right', fontWeight: 600 }}>{mem}%</span>
         </div>
       </div>
     );
@@ -501,21 +623,33 @@ function renderWidgetPreviewContent(
 
   if (w.type === 'services') {
     const svcCompact = rect.height <= 130;
-    const sTitleSz = Math.round(clampNum((svcCompact ? 13 : 15) * fs, 11, 20));
-    const sItemSz = Math.round(clampNum((svcCompact ? 12.5 : 14) * fs, 11, 18));
+    const sTitleSz = Math.round(clampNum((svcCompact ? 12.5 : 14) * fs, 11, 18));
+    const sItemSz = Math.round(clampNum((svcCompact ? 12 : 13) * fs, 10.5, 16));
     const svcEntries = Object.entries(lab?.services ?? { Muse: true, Voice: true, DSH: true, Magpie: true, Ollama: true });
-    const cols = rect.width >= 300 ? 'repeat(3, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))';
     return (
       <div style={{ width: '100%' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: `${sTitleSz}px`, fontWeight: 800, marginBottom: svcCompact ? '4px' : '8px' }}>
-          <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: dotTeal }} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: `${sTitleSz}px`, fontWeight: 600, color: muted, marginBottom: svcCompact ? '6px' : '8px' }}>
+          <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: acc }} />
           核心服务
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: cols, gap: svcCompact ? '3px 6px' : '6px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: svcCompact ? '5px' : '6px' }}>
           {svcEntries.map(([name, ok]) => (
-            <div key={name} style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: `${sItemSz}px`, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden' }}>
-              <span style={{ width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0, background: ok ? dotGreen : dotRed }} />
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>
+            <div
+              key={name}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: svcCompact ? '3px 9px' : '4px 11px',
+                borderRadius: '999px',
+                background: pillBg,
+                fontSize: `${sItemSz}px`,
+                fontWeight: 500,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', flexShrink: 0, background: ok ? dotGreen : dotRed }} />
+              <span>{name}</span>
             </div>
           ))}
         </div>
@@ -524,12 +658,12 @@ function renderWidgetPreviewContent(
   }
 
   if (w.type === 'mini_bar') {
-    const miniSz = Math.round(clampNum(15 * fs, 12, 20));
+    const miniSz = Math.round(clampNum(14 * fs, 12, 18));
     const dUnit = (net?.down_unit ?? 'K/s').replace('/s', '');
     const uUnit = (net?.up_unit ?? 'K/s').replace('/s', '');
     return (
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: `${miniSz}px`, fontWeight: 700, color: muted, whiteSpace: 'nowrap', overflow: 'hidden' }}>
-        <span style={{ width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0, background: net?.online === false ? dotRed : dotGreen }} />
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: `${miniSz}px`, fontWeight: 500, color: muted, whiteSpace: 'nowrap', overflow: 'hidden', fontVariantNumeric: 'tabular-nums' }}>
+        <span style={{ width: '7px', height: '7px', borderRadius: '50%', flexShrink: 0, background: net?.online === false ? dotRed : dotGreen }} />
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
           {net?.latency_ms != null ? `${net.latency_ms}ms` : '--ms'} · ↓{net?.down_val ?? '0'}{dUnit} ↑{net?.up_val ?? '0'}{uUnit} · CPU {lab?.cpu_pct ?? 0}% · 内存 {lab?.mem_pct ?? 0}%
         </span>
@@ -543,7 +677,8 @@ function renderWidgetPreviewContent(
     const isGrid = !isCol && rect.height >= 120 && qBtns.length >= 4 && rect.width < 420;
     const isGrid3 = isGrid && qBtns.length === 5;
     const perW = isCol ? rect.width : isGrid ? rect.width / 2 : rect.width / qBtns.length;
-    const actSz = Math.round(clampNum((isCol ? 16 : perW < 76 ? 13 : 16) * fs, 12, 20));
+    const iconOnly = !isCol && !isGrid && perW < 64;
+    const actSz = Math.round(clampNum((isCol ? 15 : perW < 76 ? 12.5 : 14.5) * fs, 11.5, 18));
     return (
       <div
         style={{
@@ -570,31 +705,22 @@ function renderWidgetPreviewContent(
                 flex: isGrid ? 'none' : 1,
                 width: isGrid ? (isLastOdd ? '100%' : 'calc(50% - 3px)') : isCol ? '100%' : undefined,
                 height: isGrid ? (isGrid3 ? 'calc(33.33% - 4px)' : 'calc(50% - 3px)') : isCol ? undefined : '100%',
-                maxHeight: isCol || isGrid ? 'none' : '46px',
+                maxHeight: isCol || isGrid ? 'none' : '44px',
                 minWidth: 0,
-                padding: '0 6px',
-                borderRadius: '13px',
+                padding: iconOnly ? '0' : '0 8px',
+                borderRadius: '999px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 fontSize: `${actSz}px`,
-                fontWeight: 800,
-                background: isPri
-                  ? '#2563EB'
-                  : hasCustomBg
-                    ? isLightText
-                      ? 'rgba(15,23,42,0.62)'
-                      : 'rgba(255,255,255,0.80)'
-                    : isLightText
-                      ? '#1A2336'
-                      : '#FFFFFF',
-                color: isPri ? '#FFFFFF' : isLightText ? '#FFFFFF' : '#0F172A',
-                border: isPri ? '1.5px solid #2563EB' : `1.5px solid ${borderCol}`,
+                fontWeight: 600,
+                background: isPri ? palette.priBg : pillBg,
+                color: isPri ? palette.priInk : badgeFg,
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
               }}
             >
-              {lbl}
+              {iconOnly ? lbl.slice(0, 1) : lbl}
             </div>
           );
         })}
@@ -603,10 +729,10 @@ function renderWidgetPreviewContent(
   }
 
   // note
-  const noteSz = Math.round(clampNum(Math.min(rect.height * 0.34, rect.width * 0.085, 28), 12, 32) * fs);
+  const noteSz = Math.round(clampNum(Math.min(rect.height * 0.34, rect.width * 0.085, 26), 12, 30) * fs);
   return (
-    <div style={{ fontSize: `${noteSz}px`, fontWeight: 700, textAlign: 'center', width: '100%', lineHeight: 1.25, overflow: 'hidden', wordBreak: 'break-word' }}>
-      {w.text?.trim() || muse?.reminder || '喊「嘿缪斯 / Hey Muse」'}
+    <div style={{ fontSize: `${noteSz}px`, fontWeight: 500, color: muted, textAlign: 'center', width: '100%', lineHeight: 1.28, overflow: 'hidden', wordBreak: 'break-word' }}>
+      {w.text?.trim() || muse?.reminder || '喊「你好缪斯 / Hey Muse」'}
     </div>
   );
 }
@@ -615,9 +741,13 @@ export function LayoutTab({
   dashboard,
   layouts,
   activeLayoutId,
+  auraMood,
+  auraSurf,
+  auraFont,
   isCustomModeActive,
   saving,
   onChangeLayouts,
+  onUpdateAura,
   onSaveAndPush,
   onToast,
 }: LayoutTabProps) {
@@ -672,7 +802,9 @@ export function LayoutTab({
   const mascotCount = activeLayout.widgets.filter((w) => w.type === 'mascot').length;
   const bg = normalizeBackground(activeLayout.background);
   const hasCustomBg = bg.type !== 'theme';
-  const textTone = resolveBgTone(bg, previewTheme);
+  const auraPalette = resolveAuraPalette(auraMood, previewTheme);
+  const auraFontSpec = getAuraFontSpec(auraFont);
+  const textTone = hasCustomBg ? resolveBgTone(bg, previewTheme) : auraPalette.isDark ? 'light' : 'dark';
   const barItems = normalizeBottomBarItems(activeLayout.bottom_bar_items);
 
   const updateActiveLayout = (updater: (cur: LayoutPreset) => LayoutPreset) => {
@@ -1024,51 +1156,26 @@ export function LayoutTab({
     setDrag(null);
   };
 
-  const stageBg = previewTheme === 'dark' ? '#0A0E17' : '#FFFFFF';
+  const stageBg = auraPalette.screenBg;
   const stageCardBg = hasCustomBg
     ? textTone === 'light'
-      ? `rgba(15, 23, 42, ${bg.card_opacity})`
+      ? `rgba(10, 16, 28, ${Math.min(0.75, bg.card_opacity)})`
       : `rgba(255, 255, 255, ${bg.card_opacity})`
-    : previewTheme === 'dark'
-      ? '#161E2E'
-      : '#F1F5F9';
-  const stageCardBorder = hasCustomBg
-    ? textTone === 'light'
-      ? 'rgba(255, 255, 255, 0.18)'
-      : 'rgba(15, 23, 42, 0.12)'
-    : previewTheme === 'dark'
-      ? '#2A364F'
-      : '#DCE4EE';
-  const stageFg = textTone === 'light' ? '#FFFFFF' : '#090D16';
+    : auraSurf === 'pure'
+      ? 'transparent'
+      : auraPalette.veil;
+  const stageFg = hasCustomBg ? (textTone === 'light' ? '#F8FAFC' : '#0F172A') : auraPalette.ink;
   const barBg = hasCustomBg
     ? textTone === 'light'
-      ? 'rgba(10, 15, 28, 0.44)'
-      : 'rgba(255, 255, 255, 0.56)'
-    : previewTheme === 'dark'
-      ? '#0F1522'
-      : '#F8FAFC';
-  const barBorder = hasCustomBg
-    ? textTone === 'light'
-      ? 'rgba(255, 255, 255, 0.14)'
-      : 'rgba(15, 23, 42, 0.10)'
-    : previewTheme === 'dark'
-      ? '#1F2A40'
-      : '#E2E8F0';
+      ? 'rgba(10, 15, 28, 0.36)'
+      : 'rgba(255, 255, 255, 0.52)'
+    : 'transparent';
   const barBtnBg = hasCustomBg
     ? textTone === 'light'
-      ? 'rgba(15, 23, 42, 0.62)'
-      : 'rgba(255, 255, 255, 0.80)'
-    : previewTheme === 'dark'
-      ? '#1A2336'
-      : '#FFFFFF';
-  const barBtnBorder = hasCustomBg
-    ? textTone === 'light'
-      ? 'rgba(255, 255, 255, 0.22)'
-      : 'rgba(15, 23, 42, 0.14)'
-    : previewTheme === 'dark'
-      ? '#2A364F'
-      : '#CBD5E1';
-  const barBtnFg = textTone === 'light' ? '#FFFFFF' : '#0F172A';
+      ? 'rgba(255, 255, 255, 0.16)'
+      : 'rgba(255, 255, 255, 0.72)'
+    : auraPalette.pill;
+  const barBtnFg = hasCustomBg ? (textTone === 'light' ? '#F8FAFC' : '#0F172A') : auraPalette.ink;
 
   const bgLayerStyle = hasCustomBg
     ? bg.type === 'solid'
@@ -1199,6 +1306,39 @@ export function LayoutTab({
               size="sm"
               onChange={(i) => setPreviewTheme(i === 1 ? 'dark' : 'light')}
               aria-label="画布预览主题"
+            />
+          </div>
+        </div>
+
+        <div className="seg-stack" style={{ marginTop: '12px' }}>
+          <div className="seg-box">
+            <span className="seg-box-label">Aura 光场氛围</span>
+            <GlassSegmented
+              options={AURA_MOOD_OPTIONS.map((o) => o.shortLabel)}
+              value={Math.max(0, AURA_MOOD_OPTIONS.findIndex((o) => o.id === auraMood))}
+              size="sm"
+              onChange={(i) => onUpdateAura({ aura_mood: AURA_MOOD_OPTIONS[i].id })}
+              aria-label="Aura 光场氛围"
+            />
+          </div>
+          <div className="seg-box">
+            <span className="seg-box-label">表面质感</span>
+            <GlassSegmented
+              options={AURA_SURF_OPTIONS.map((o) => o.shortLabel)}
+              value={Math.max(0, AURA_SURF_OPTIONS.findIndex((o) => o.id === auraSurf))}
+              size="sm"
+              onChange={(i) => onUpdateAura({ aura_surf: AURA_SURF_OPTIONS[i].id })}
+              aria-label="表面质感"
+            />
+          </div>
+          <div className="seg-box">
+            <span className="seg-box-label">数字字形</span>
+            <GlassSegmented
+              options={AURA_FONT_OPTIONS.map((o) => o.label)}
+              value={Math.max(0, AURA_FONT_OPTIONS.findIndex((o) => o.id === auraFont))}
+              size="sm"
+              onChange={(i) => onUpdateAura({ aura_font: AURA_FONT_OPTIONS[i].id })}
+              aria-label="数字字形"
             />
           </div>
         </div>
@@ -1371,7 +1511,7 @@ export function LayoutTab({
                       top: `${rect.top}px`,
                       width: `${rect.width}px`,
                       height: `${rect.height}px`,
-                      borderRadius: '16px',
+                      borderRadius: '18px',
                       padding:
                         w.type === 'mascot'
                           ? '6px'
@@ -1384,10 +1524,8 @@ export function LayoutTab({
                                 : '10px 14px',
                       background: isPlain ? 'transparent' : stageCardBg,
                       border: isSelected
-                        ? '2.5px solid #007AFF'
-                        : isPlain
-                          ? '1.5px dashed rgba(148,163,184,0.34)'
-                          : `1.5px solid ${stageCardBorder}`,
+                        ? '2px solid #007AFF'
+                        : '1px dashed rgba(148,163,184,0.18)',
                       color: stageFg,
                       textShadow: hasCustomBg && isPlain && textTone === 'light' ? '0 2px 10px rgba(0,0,0,0.45)' : undefined,
                       zIndex: isActive ? 10 : isSelected ? 6 : 2,
@@ -1398,7 +1536,7 @@ export function LayoutTab({
                     onPointerUp={handlePointerEnd}
                     onPointerCancel={handlePointerEnd}
                   >
-                    {renderWidgetPreviewContent(w, rect, dashboard, textTone, hasCustomBg)}
+                    {renderWidgetPreviewContent(w, rect, dashboard, textTone, hasCustomBg, auraPalette, auraFontSpec)}
 
                     {/* Corner Resize Handle */}
                     <button
@@ -1433,7 +1571,7 @@ export function LayoutTab({
                 );
               })()}
 
-              {/* Optional 66px Bottom Bar Preview (matches LX04 dynamic items & background blend) */}
+              {/* Optional 66px Bottom Bar Preview (Aura borderless pill dock) */}
               {activeLayout.show_bottom_bar && (
                 <div
                   style={{
@@ -1444,7 +1582,6 @@ export function LayoutTab({
                     height: '66px',
                     padding: '5px 14px 15px',
                     background: barBg,
-                    borderTop: `1px solid ${barBorder}`,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
@@ -1462,17 +1599,16 @@ export function LayoutTab({
                         style={{
                           flex: 1,
                           minWidth: 0,
-                          height: '46px',
+                          height: '44px',
                           margin: '0 5px',
-                          borderRadius: '13px',
+                          borderRadius: '999px',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          fontSize: '17px',
-                          fontWeight: 700,
-                          background: isPrimary ? '#2563EB' : barBtnBg,
-                          color: isPrimary ? '#FFFFFF' : barBtnFg,
-                          border: isPrimary ? '1.5px solid #2563EB' : `1.5px solid ${barBtnBorder}`,
+                          fontSize: '15.5px',
+                          fontWeight: 600,
+                          background: isPrimary ? auraPalette.priBg : barBtnBg,
+                          color: isPrimary ? auraPalette.priInk : barBtnFg,
                           whiteSpace: 'nowrap',
                         }}
                       >
@@ -1606,6 +1742,12 @@ export function LayoutTab({
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {!hasCustomBg && auraSurf === 'pure' && (
+          <div className="control-desc" style={{ marginTop: '4px' }}>
+            当前为「纯无界融底」模式，小组件将无边框直接融入 Aura 光场背景中。
           </div>
         )}
 

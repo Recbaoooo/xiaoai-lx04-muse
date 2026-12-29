@@ -605,10 +605,13 @@
   }
 
   function playVideo(vid, img, src, loopFlag) {
-    if (currentVideoSrc === src && vid.style.display === "block") {
+    if (currentVideoSrc === src && vid.style.display === "block" && !vid.paused) {
       return;
     }
     pauseAllVideosExcept(vid.id);
+    if (img) {
+      img.style.display = "block";
+    }
     vid.loop = !!loopFlag;
     if (vid.getAttribute("src") !== src) {
       vid.setAttribute("src", src);
@@ -618,14 +621,21 @@
     }
     currentVideoSrc = src;
     vid.style.display = "block";
-    img.style.display = "none";
     var p;
     try {
       p = vid.play();
       if (p && p.catch) {
-        p.catch(function () {});
+        p.catch(function () {
+          if (currentVideoSrc === src) {
+            vid.style.display = "none";
+            currentVideoSrc = "";
+          }
+        });
       }
-    } catch (e) {}
+    } catch (e) {
+      vid.style.display = "none";
+      currentVideoSrc = "";
+    }
   }
 
   function activeIdleUrl() {
@@ -689,6 +699,12 @@
     v.addEventListener("ended", function () {
       if (currentMascotState === "idle") {
         stopAllVideos();
+      }
+    });
+    v.addEventListener("error", function () {
+      v.style.display = "none";
+      if (currentVideoSrc && v.getAttribute("src") === currentVideoSrc) {
+        currentVideoSrc = "";
       }
     });
   }
@@ -1209,7 +1225,7 @@
 
     setAllCw("m-dot", function (node) { node.className = mDotCls; });
     setAllCw("m-text", function (node) { setText(node, lblShort); });
-    setAllCw("m-remind", function (node) { setText(node, m.reminder || "喊「嘿缪斯 / Hey Muse」"); });
+    setAllCw("m-remind", function (node) { setText(node, m.reminder || "喊「你好缪斯 / Hey Muse」"); });
 
     setAllCw("bar-lbl-night", function (node) { setText(node, getBarLabel("night")); });
     setAllCw("bar-lbl-ask", function (node) { setText(node, getBarLabel("ask")); });
@@ -1268,6 +1284,33 @@
 
     applyDisplayMode(d.display_mode || "desk");
     applyTheme(d.theme.mode, d.theme.effective);
+    if (d.aura) {
+      var aMood = d.aura.mood;
+      var aSurf = d.aura.surf;
+      var aFont = d.aura.font;
+      var auraChanged = false;
+      var surfChanged = false;
+      if ((aMood === "auto" || aMood === "aurora" || aMood === "porcelain" || aMood === "nebula" || aMood === "dusk") && aMood !== auraMoodPref) {
+        auraMoodPref = aMood;
+        auraChanged = true;
+      }
+      if ((aSurf === "pure" || aSurf === "veil") && aSurf !== auraSurfPref) {
+        auraSurfPref = aSurf;
+        auraChanged = true;
+        surfChanged = true;
+      }
+      if ((aFont === "thin" || aFont === "geo" || aFont === "mono") && aFont !== auraFontPref) {
+        auraFontPref = aFont;
+        auraChanged = true;
+      }
+      if (auraChanged) {
+        saveAuraPrefs();
+        if (surfChanged) {
+          lastCustomLayoutSig = "";
+        }
+        applyBodyClasses();
+      }
+    }
     if (d.active_layout) {
       buildCustomLayout(d.active_layout);
     }
@@ -1445,6 +1488,12 @@
       lastAudioSeq = a.seq || 0;
       lastStopSeq = a.stop_seq || 0;
     } else {
+      if ((a.stop_seq || 0) < lastStopSeq) {
+        lastStopSeq = a.stop_seq || 0;
+      }
+      if ((a.seq || 0) < lastAudioSeq) {
+        lastAudioSeq = a.seq || 0;
+      }
       if ((a.stop_seq || 0) > lastStopSeq) {
         lastStopSeq = a.stop_seq;
         if (window.LX04Bridge && window.LX04Bridge.stopAudio) {
@@ -1463,6 +1512,8 @@
     // Remote actions from /admin
     var cmd = d.cmd || {};
     if (lastCmdSeq === -1) {
+      lastCmdSeq = cmd.seq || 0;
+    } else if ((cmd.seq || 0) < lastCmdSeq) {
       lastCmdSeq = cmd.seq || 0;
     } else if ((cmd.seq || 0) > lastCmdSeq && cmd.action) {
       lastCmdSeq = cmd.seq;
@@ -1551,6 +1602,7 @@
         auraMoodPref = btn.getAttribute("data-aura-mood") || "auto";
         saveAuraPrefs();
         applyBodyClasses();
+        xhrJson("POST", "/api/display", { aura_mood: auraMoodPref }, poll);
       });
     })(auraMoodBtns[ami]);
   }
@@ -1562,7 +1614,7 @@
         saveAuraPrefs();
         lastCustomLayoutSig = "";
         applyBodyClasses();
-        poll();
+        xhrJson("POST", "/api/display", { aura_surf: auraSurfPref }, poll);
       });
     })(auraSurfBtns[asi]);
   }
@@ -1573,6 +1625,7 @@
         auraFontPref = btn.getAttribute("data-aura-font") || "thin";
         saveAuraPrefs();
         applyBodyClasses();
+        xhrJson("POST", "/api/display", { aura_font: auraFontPref }, poll);
       });
     })(auraFontBtns[afi]);
   }

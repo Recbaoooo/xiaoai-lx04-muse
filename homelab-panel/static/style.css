@@ -260,6 +260,8 @@ body.mode-custom.has-custom-bg.bg-tone-light {
   --acc: #5CE1E6;
   --acc-2: #60A5FA;
   --acc-soft: rgba(92, 225, 230, 0.20);
+  --pri-bg: linear-gradient(135deg, #38BDF8 0%, #2DD4BF 100%);
+  --pri-ink: #041A24;
   --ok: #34D399;
   --warn: #FCD34D;
   --err: #FCA5A5;
@@ -281,6 +283,8 @@ body.mode-custom.has-custom-bg.bg-tone-dark {
   --acc: #0284C7;
   --acc-2: #0D9488;
   --acc-soft: rgba(2, 132, 199, 0.14);
+  --pri-bg: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
+  --pri-ink: #F8FAFC;
   --ok: #059669;
   --warn: #D97706;
   --err: #DC2626;
@@ -503,11 +507,13 @@ body.state-speaking .halo-bloom {
   object-fit: cover;
   display: block;
 }
+.mascot-img {
+  z-index: 0;
+}
 .mascot-vid {
-  opacity: 0;
+  display: none;
+  opacity: 1;
   z-index: 1;
-  -webkit-transition: opacity 0.25s ease;
-  transition: opacity 0.25s ease;
 }
 .mascot-vid.is-playing {
   opacity: 1;

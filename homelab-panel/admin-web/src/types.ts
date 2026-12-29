@@ -1,6 +1,15 @@
 export type DisplayMode = 'desk' | 'living' | 'custom';
 export type ThemeMode = 'auto' | 'light' | 'dark';
 export type EffectiveTheme = 'light' | 'dark';
+export type AuraMood = 'auto' | 'aurora' | 'porcelain' | 'nebula' | 'dusk';
+export type AuraSurf = 'pure' | 'veil';
+export type AuraFont = 'thin' | 'geo' | 'mono';
+
+export interface AuraConfig {
+  mood: AuraMood;
+  surf: AuraSurf;
+  font: AuraFont;
+}
 export type MascotState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'done';
 export type WakeSensitivity = 'low' | 'default' | 'high';
 export type Lx04Action = 'show_panel' | 'open_clock' | 'reload' | 'test_tts' | 'stop_audio';
@@ -201,6 +210,7 @@ export interface DashboardData {
   display_mode: DisplayMode;
   active_layout_id: string;
   active_layout: LayoutPreset;
+  aura?: AuraConfig;
   auth_warning?: string;
   voice_token_enabled?: boolean;
   security?: SecurityStatus;
@@ -230,6 +240,9 @@ export interface PanelConfig {
   display: {
     mode: DisplayMode;
     active_layout_id: string;
+    aura_mood?: AuraMood;
+    aura_surf?: AuraSurf;
+    aura_font?: AuraFont;
   };
   layouts: LayoutPreset[];
   theme: {

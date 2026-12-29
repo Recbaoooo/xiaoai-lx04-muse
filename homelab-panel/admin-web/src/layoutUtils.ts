@@ -1,4 +1,153 @@
-import type { BottomBarItemId, EffectiveTheme, LayoutBackground, LayoutWidget, WidgetType } from './types';
+import type { AuraFont, AuraMood, BottomBarItemId, EffectiveTheme, LayoutBackground, LayoutWidget, WidgetType } from './types';
+
+export interface AuraMoodPalette {
+  id: Exclude<AuraMood, 'auto'>;
+  label: string;
+  shortLabel: string;
+  isDark: boolean;
+  screenBg: string;
+  ink: string;
+  ink2: string;
+  ink3: string;
+  veil: string;
+  pill: string;
+  line: string;
+  acc: string;
+  acc2: string;
+  accSoft: string;
+  priBg: string;
+  priInk: string;
+  ok: string;
+  halo1: string;
+  halo2: string;
+}
+
+export const AURA_MOOD_PALETTES: Record<Exclude<AuraMood, 'auto'>, AuraMoodPalette> = {
+  porcelain: {
+    id: 'porcelain',
+    label: '暖晨瓷白',
+    shortLabel: '瓷白',
+    isDark: false,
+    screenBg:
+      'radial-gradient(ellipse 65% 60% at 12% 14%, rgba(56, 189, 248, 0.17), transparent 68%), radial-gradient(ellipse 60% 62% at 88% 20%, rgba(251, 191, 36, 0.18), transparent 64%), radial-gradient(ellipse 70% 65% at 50% 100%, rgba(226, 232, 240, 0.56), transparent 68%), linear-gradient(155deg, #F7F9FC 0%, #F1F5F9 56%, #F6F3EE 100%)',
+    ink: '#0F172A',
+    ink2: 'rgba(15, 23, 42, 0.66)',
+    ink3: 'rgba(15, 23, 42, 0.42)',
+    veil: 'rgba(15, 23, 42, 0.04)',
+    pill: 'rgba(15, 23, 42, 0.058)',
+    line: 'rgba(15, 23, 42, 0.09)',
+    acc: '#0284C7',
+    acc2: '#0D9488',
+    accSoft: 'rgba(2, 132, 199, 0.11)',
+    priBg: 'linear-gradient(135deg, #0F172A 0%, #1E293B 100%)',
+    priInk: '#F8FAFC',
+    ok: '#059669',
+    halo1: 'rgba(56, 189, 248, 0.16)',
+    halo2: 'rgba(251, 191, 36, 0.10)',
+  },
+  aurora: {
+    id: 'aurora',
+    label: '极光深海',
+    shortLabel: '极光',
+    isDark: true,
+    screenBg:
+      'radial-gradient(ellipse 68% 60% at 14% 16%, rgba(56, 189, 248, 0.25), transparent 68%), radial-gradient(ellipse 64% 68% at 86% 24%, rgba(45, 212, 191, 0.20), transparent 64%), radial-gradient(ellipse 72% 62% at 62% 96%, rgba(99, 102, 241, 0.24), transparent 66%), linear-gradient(155deg, #060B16 0%, #0A1628 52%, #071222 100%)',
+    ink: '#F4F8FC',
+    ink2: 'rgba(244, 248, 252, 0.72)',
+    ink3: 'rgba(244, 248, 252, 0.44)',
+    veil: 'rgba(255, 255, 255, 0.06)',
+    pill: 'rgba(255, 255, 255, 0.088)',
+    line: 'rgba(255, 255, 255, 0.11)',
+    acc: '#5CE1E6',
+    acc2: '#60A5FA',
+    accSoft: 'rgba(92, 225, 230, 0.16)',
+    priBg: 'linear-gradient(135deg, #38BDF8 0%, #2DD4BF 100%)',
+    priInk: '#041A24',
+    ok: '#34D399',
+    halo1: 'rgba(56, 189, 248, 0.24)',
+    halo2: 'rgba(45, 212, 191, 0.12)',
+  },
+  nebula: {
+    id: 'nebula',
+    label: '午夜星云',
+    shortLabel: '星云',
+    isDark: true,
+    screenBg:
+      'radial-gradient(ellipse 62% 58% at 18% 22%, rgba(168, 85, 247, 0.24), transparent 66%), radial-gradient(ellipse 62% 62% at 86% 74%, rgba(59, 130, 246, 0.22), transparent 66%), radial-gradient(ellipse 50% 45% at 72% 16%, rgba(236, 72, 153, 0.12), transparent 62%), linear-gradient(160deg, #05050B 0%, #0D0C1D 54%, #090814 100%)',
+    ink: '#F5F3FF',
+    ink2: 'rgba(245, 243, 255, 0.70)',
+    ink3: 'rgba(245, 243, 255, 0.42)',
+    veil: 'rgba(255, 255, 255, 0.055)',
+    pill: 'rgba(255, 255, 255, 0.082)',
+    line: 'rgba(255, 255, 255, 0.10)',
+    acc: '#C4B5FD',
+    acc2: '#60A5FA',
+    accSoft: 'rgba(167, 139, 250, 0.17)',
+    priBg: 'linear-gradient(135deg, #A78BFA 0%, #60A5FA 100%)',
+    priInk: '#0C0A1A',
+    ok: '#34D399',
+    halo1: 'rgba(168, 85, 247, 0.24)',
+    halo2: 'rgba(96, 165, 250, 0.13)',
+  },
+  dusk: {
+    id: 'dusk',
+    label: '暖琥暮霭',
+    shortLabel: '暮霭',
+    isDark: true,
+    screenBg:
+      'radial-gradient(ellipse 68% 62% at 80% 18%, rgba(251, 146, 60, 0.28), transparent 64%), radial-gradient(ellipse 66% 62% at 16% 84%, rgba(244, 63, 94, 0.16), transparent 66%), linear-gradient(155deg, #171110 0%, #231817 52%, #141016 100%)',
+    ink: '#FCF5EE',
+    ink2: 'rgba(252, 245, 238, 0.72)',
+    ink3: 'rgba(252, 245, 238, 0.44)',
+    veil: 'rgba(255, 238, 220, 0.06)',
+    pill: 'rgba(255, 238, 220, 0.088)',
+    line: 'rgba(255, 238, 220, 0.11)',
+    acc: '#FBBF24',
+    acc2: '#FB923C',
+    accSoft: 'rgba(251, 191, 36, 0.16)',
+    priBg: 'linear-gradient(135deg, #FBBF24 0%, #F97316 100%)',
+    priInk: '#1C1006',
+    ok: '#4ADE80',
+    halo1: 'rgba(251, 146, 60, 0.24)',
+    halo2: 'rgba(251, 191, 36, 0.12)',
+  },
+};
+
+export const AURA_MOOD_OPTIONS: { id: AuraMood; label: string; shortLabel: string }[] = [
+  { id: 'auto', label: '自动昼夜', shortLabel: '自动' },
+  { id: 'aurora', label: '极光深海', shortLabel: '极光' },
+  { id: 'porcelain', label: '暖晨瓷白', shortLabel: '瓷白' },
+  { id: 'nebula', label: '午夜星云', shortLabel: '星云' },
+  { id: 'dusk', label: '暖琥暮霭', shortLabel: '暮霭' },
+];
+
+export const AURA_SURF_OPTIONS: { id: 'pure' | 'veil'; label: string; shortLabel: string }[] = [
+  { id: 'pure', label: '纯无界融底', shortLabel: '纯无界' },
+  { id: 'veil', label: '极淡雾面', shortLabel: '极淡雾面' },
+];
+
+export const AURA_FONT_OPTIONS: {
+  id: AuraFont;
+  label: string;
+  family: string;
+  weight: number;
+  letterSpacing: string;
+}[] = [
+  { id: 'thin', label: '优雅细体', family: '"LX04Thin", "Noto Sans CJK SC", sans-serif', weight: 200, letterSpacing: '-0.04em' },
+  { id: 'geo', label: '几何均衡', family: '"LX04Geo", "Noto Sans CJK SC", sans-serif', weight: 400, letterSpacing: '-0.03em' },
+  { id: 'mono', label: '精密等宽', family: '"LX04Mono", "Noto Sans CJK SC", monospace', weight: 300, letterSpacing: '-0.055em' },
+];
+
+export function resolveAuraPalette(mood: AuraMood, fallbackTheme: EffectiveTheme): AuraMoodPalette {
+  if (mood === 'auto') {
+    return fallbackTheme === 'dark' ? AURA_MOOD_PALETTES.aurora : AURA_MOOD_PALETTES.porcelain;
+  }
+  return AURA_MOOD_PALETTES[mood] ?? AURA_MOOD_PALETTES.porcelain;
+}
+
+export function getAuraFontSpec(font: AuraFont) {
+  return AURA_FONT_OPTIONS.find((f) => f.id === font) ?? AURA_FONT_OPTIONS[0];
+}
 
 export interface BottomBarItemMeta {
   id: BottomBarItemId;
@@ -115,7 +264,11 @@ export function normalizeBackground(bg?: Partial<LayoutBackground> | null): Layo
   const type = bg.type === 'solid' || bg.type === 'gradient' || bg.type === 'image' ? bg.type : 'theme';
   const color = /^#[0-9a-fA-F]{6}$/.test(bg.color ?? '') ? (bg.color as string) : DEFAULT_BACKGROUND.color;
   const gradient = bg.gradient && GRADIENT_MAP[bg.gradient] ? bg.gradient : 'aurora';
-  const image = typeof bg.image === 'string' && bg.image.startsWith('/static/assets/backgrounds/') ? bg.image : '';
+  const image =
+    typeof bg.image === 'string' &&
+    (bg.image.startsWith('/static/assets/backgrounds/') || bg.image.startsWith('/media/backgrounds/'))
+      ? bg.image
+      : '';
   const dim = typeof bg.dim === 'number' ? clampNum(bg.dim, 0, 0.75) : DEFAULT_BACKGROUND.dim;
   const card_opacity = typeof bg.card_opacity === 'number' ? clampNum(bg.card_opacity, 0.35, 1) : DEFAULT_BACKGROUND.card_opacity;
   const text_tone = bg.text_tone === 'light' || bg.text_tone === 'dark' ? bg.text_tone : 'auto';

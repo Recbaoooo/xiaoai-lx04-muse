@@ -191,6 +191,38 @@ def test_background_image_sanitization() -> None:
     print("[OK] _sanitize_background strict allowlist & quote injection block")
 
 
+def test_mascot_video_visibility_guard() -> None:
+    css = (ROOT / "homelab-panel" / "static" / "style.css").read_text(encoding="utf-8")
+    js = (ROOT / "homelab-panel" / "static" / "app.js").read_text(encoding="utf-8")
+    vid_idx = css.index(".mascot-vid {")
+    vid_block = css[vid_idx : css.index("}", vid_idx)]
+    assert "opacity: 0;" not in vid_block, ".mascot-vid must not stay hidden at opacity: 0"
+    play_idx = js.index("function playVideo(")
+    play_block = js[play_idx : js.index("function activeIdleUrl(", play_idx)]
+    assert 'img.style.display = "none"' not in play_block, "playVideo must keep static mascot img visible underneath"
+    assert "img.style.display = \"block\"" in play_block, "playVideo must keep static mascot img displayed"
+    print("[OK] mascot video visibility & fallback img guard")
+
+
+def test_display_aura_api_validation(client: TestClient) -> None:
+    r_bad = client.post("/api/display", json={"aura_mood": "neon_invalid"})
+    assert r_bad.status_code == 400
+    r_bad_s = client.post("/api/display", json={"aura_surf": "glass"})
+    assert r_bad_s.status_code == 400
+    r_bad_f = client.post("/api/display", json={"aura_font": "comic"})
+    assert r_bad_f.status_code == 400
+
+    with mock.patch.object(server, "_save_config", lambda cfg: None):
+        r_ok = client.post("/api/display", json={"aura_mood": "nebula", "aura_surf": "veil", "aura_font": "mono"})
+        assert r_ok.status_code == 200
+        body = r_ok.json()
+        assert body["ok"] is True
+        assert body["aura"] == {"mood": "nebula", "surf": "veil", "font": "mono"}
+        dash = client.get("/api/dashboard").json()
+        assert dash["aura"] == {"mood": "nebula", "surf": "veil", "font": "mono"}
+    print("[OK] POST /api/display aura_mood/surf/font sync & validation")
+
+
 def main() -> int:
     snap = _snapshot_globals()
     client = TestClient(server.app)
@@ -203,6 +235,8 @@ def main() -> int:
             test_dashboard_security_status(client)
             test_bridge_and_restricted_runner_ast()
             test_background_image_sanitization()
+            test_mascot_video_visibility_guard()
+            test_display_aura_api_validation(client)
     finally:
         _restore_globals(snap)
     print("ALL_V020_REGRESSIONS_PASSED")
