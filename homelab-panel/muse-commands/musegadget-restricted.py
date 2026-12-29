@@ -40,7 +40,7 @@ It exposes only the explicitly registered speaker commands listed by this device
 
 - Arbitrary shell execution (`system.run`) and filesystem access (`file.read`, `file.write`) are disabled by device policy.
 - Use `lx04.briefing` to save, play, or query cached briefings. When using `action='play'` in a voice call, call it immediately and do not also read the briefing text aloud in your voice reply (and do not call `play` after already reading it aloud). Always pass `message_id` on `save` when available.
-- Use `lx04.panel` to change display mode, theme, reminder text, audio playback, reload, or read speaker status.
+- Use `lx04.panel` to control volume (`volume_up`, `volume_down`, `volume_set`, `volume_get`), display mode, theme, Aura style (`aura_mood`, `aura_surf`, `aura_font`), reminder text, audio playback, reload, or read speaker status. Reply with at most one brief confirmation sentence after invoking it.
 """
 
 

@@ -267,6 +267,51 @@ def test_gadget_briefing_anti_interrupt(client: TestClient, tmp: pathlib.Path) -
     print("[OK] gadget briefing anti-interrupt guard (skip / manual / fresh)")
 
 
+def test_quick_actions_and_panel_volume(client: TestClient) -> None:
+    # Sanitization drops invalid action IDs and empty phrases
+    cleaned = server._sanitize_quick_actions([
+        {"phrase": "安静一点", "action": "volume_down", "value": "3"},
+        {"phrase": "", "action": "volume_up"},
+        {"phrase": "恶意指令", "action": "system.run"},
+        {"phrase": "安静一点", "action": "volume_up"},
+    ])
+    assert cleaned == [{"phrase": "安静一点", "action": "volume_down", "value": "3"}]
+
+    fake_calls: list[tuple[str, str]] = []
+
+    def _fake_vol(op: str, value: str = "") -> dict:
+        fake_calls.append((op, value))
+        return {"ok": True, "volume": 10, "min": 1, "max": 20, "pct": 50}
+
+    with mock.patch.object(server, "_lx04_volume", _fake_vol), mock.patch.object(server, "_save_config", lambda c: None):
+        server._load_gadget_token = lambda: "qa-token"
+        # Disabled -> _try_quick_action returns None
+        with server._cfg_lock:
+            server._config["voice"]["quick_actions_enabled"] = False
+        assert server._try_quick_action("调小音量") is None
+
+        # Enabled + custom rule
+        with server._cfg_lock:
+            server._config["voice"]["quick_actions_enabled"] = True
+            server._config["voice"]["quick_actions_custom"] = cleaned
+        r_custom = server._try_quick_action("帮我安静一点")
+        assert r_custom is not None and r_custom["quick_action"] == "volume_down" and r_custom["ok"] is True
+        assert fake_calls[-1] == ("down", "3")
+
+        # Built-in volume set & Aura mood
+        r_set = server._try_quick_action("把音量调到60%")
+        assert r_set is not None and r_set["quick_action"] == "volume_set" and fake_calls[-1] == ("set", "60%")
+        r_mood = server._try_quick_action("切到午夜星云")
+        assert r_mood is not None and r_mood["quick_action"] == "aura_mood" and r_mood["aura_mood"] == "nebula"
+
+        # /api/gadget/panel supports volume & aura, rejects invalid mood
+        hdr = {"X-LX04-Gadget-Token": "qa-token"}
+        assert client.post("/api/gadget/panel", json={"action": "volume_down"}, headers=hdr).status_code == 200
+        assert client.post("/api/gadget/panel", json={"action": "aura_surf", "value": "veil"}, headers=hdr).status_code == 200
+        assert client.post("/api/gadget/panel", json={"action": "aura_mood", "value": "bad"}, headers=hdr).status_code == 400
+    print("[OK] Quick Actions config, custom rules, volume & Aura /api/gadget/panel")
+
+
 def test_display_aura_api_validation(client: TestClient) -> None:
     r_bad = client.post("/api/display", json={"aura_mood": "neon_invalid"})
     assert r_bad.status_code == 400
@@ -300,6 +345,7 @@ def main() -> int:
             test_background_image_sanitization()
             test_mascot_video_visibility_guard()
             test_gadget_briefing_anti_interrupt(client, tmp)
+            test_quick_actions_and_panel_volume(client)
             test_display_aura_api_validation(client)
     finally:
         _restore_globals(snap)

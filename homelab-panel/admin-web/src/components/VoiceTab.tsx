@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GlassButton, GlassSegmented, GlassSlider, GlassSwitch } from '@zakisheriff/liquid-glass';
-import { ChevronDown, ChevronUp, Copy, MessageCircle, Mic, Play, Plus, PlusCircle, RefreshCw, ShieldCheck, Square, Trash2, Volume2 } from 'lucide-react';
-import { previewTts } from '../api';
-import { generateUuidV4, type BriefingItem, type BriefingSlot, type DashboardData, type PanelConfig, type WakeSensitivity } from '../types';
+import { ChevronDown, ChevronUp, Copy, MessageCircle, Mic, Play, Plus, PlusCircle, RefreshCw, ShieldCheck, Square, Trash2, Volume2, Zap } from 'lucide-react';
+import { previewTts, runQuickAction } from '../api';
+import { generateUuidV4, type BriefingItem, type BriefingSlot, type DashboardData, type PanelConfig, type QuickActionId, type WakeSensitivity } from '../types';
 
 interface VoiceTabProps {
   dashboard: DashboardData | null;
@@ -10,6 +10,35 @@ interface VoiceTabProps {
   onUpdateVoice: (patch: Partial<PanelConfig['voice']>) => void;
   onToast: (msg: string, ok?: boolean) => void;
 }
+
+const QUICK_ACTION_OPTIONS: { id: QuickActionId; label: string; valueHint?: string }[] = [
+  { id: 'volume_down', label: '音量减小 (-2)' },
+  { id: 'volume_up', label: '音量增大 (+2)' },
+  { id: 'volume_set', label: '设置音量', valueHint: '如 10 或 50%' },
+  { id: 'volume_get', label: '查询当前音量' },
+  { id: 'play_briefing_morning', label: '播报晨报' },
+  { id: 'play_briefing_evening', label: '播报晚报' },
+  { id: 'mode_desk', label: '切桌搭模式' },
+  { id: 'mode_living', label: '切客厅模式' },
+  { id: 'mode_custom', label: '切自定义布局' },
+  { id: 'next_preset', label: '下一个自定义布局' },
+  { id: 'theme_dark', label: '切深色主题' },
+  { id: 'theme_light', label: '切浅色主题' },
+  { id: 'theme_auto', label: '切自动昼夜' },
+  { id: 'aura_mood', label: '切光场氛围', valueHint: 'auto/aurora/porcelain/nebula/dusk' },
+  { id: 'aura_surf', label: '切表面质感', valueHint: 'pure / veil' },
+  { id: 'aura_font', label: '切数字字形', valueHint: 'thin / geo / mono' },
+  { id: 'stop_audio', label: '停止播报' },
+  { id: 'reload', label: '刷新音箱屏幕' },
+];
+
+const QUICK_ACTION_LABELS: Record<string, string> = QUICK_ACTION_OPTIONS.reduce(
+  (acc, item) => {
+    acc[item.id] = item.label;
+    return acc;
+  },
+  {} as Record<string, string>,
+);
 
 const SENS_OPTIONS: WakeSensitivity[] = ['low', 'default', 'high'];
 const SENS_LABELS = ['low 低误唤醒', 'default 均衡', 'high 高灵敏'];
@@ -33,7 +62,33 @@ export function VoiceTab({ dashboard, config, onUpdateVoice, onToast }: VoiceTab
   const [manualText, setManualText] = useState('');
   const [manualSpeak, setManualSpeak] = useState(false);
   const [manualSaving, setManualSaving] = useState(false);
+  const [qaPhrase, setQaPhrase] = useState('');
+  const [qaAction, setQaAction] = useState<QuickActionId>('volume_down');
+  const [qaValue, setQaValue] = useState('');
+  const [qaRunning, setQaRunning] = useState('');
   const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const selectedQaMeta = QUICK_ACTION_OPTIONS.find((o) => o.id === qaAction);
+
+  const handleRunQuickAction = async (action: string, label: string, value?: string) => {
+    setQaRunning(action);
+    try {
+      const res = await runQuickAction(action, value);
+      if (!res.ok) {
+        onToast(`${label}失败：${res.error || '设备未响应'}`, false);
+        return;
+      }
+      if (typeof res.volume === 'number' && typeof res.max === 'number') {
+        onToast(`${label}：当前音量 ${res.volume}/${res.max} (${res.pct ?? 0}%)`);
+      } else {
+        onToast(`已执行：${label}`);
+      }
+    } catch {
+      onToast(`${label}请求失败`, false);
+    } finally {
+      setQaRunning('');
+    }
+  };
 
   const loadBriefings = useCallback(() => {
     setBriefingsLoading(true);
@@ -555,6 +610,166 @@ export function VoiceTab({ dashboard, config, onUpdateVoice, onToast }: VoiceTab
           </div>
         </section>
       </div>
+
+      {/* Quick Actions & Cloud Capabilities Card */}
+      <section className="content-card">
+        <div className="card-head">
+          <div className="card-title-group">
+            <span className="card-icon">
+              <Zap size={16} />
+            </span>
+            <div>
+              <h2 className="card-title">Quick Actions 快捷指令与云端能力</h2>
+              <div className="card-sub">
+                文本提问走本地 0ms 直达不经过云端；实时语音通话（VoiceCall）已通过 lx04.panel 开放音量、模式、主题与 Aura 控制
+              </div>
+            </div>
+          </div>
+          <GlassSwitch
+            checked={v.quick_actions_enabled ?? true}
+            onChange={(checked) => onUpdateVoice({ quick_actions_enabled: checked })}
+            aria-label="启用本地 Quick Actions"
+          />
+        </div>
+
+        <div className="control-label" style={{ marginBottom: '8px' }}>一键快捷测试（直达 LX04 真机）</div>
+        <div className="preset-row" style={{ marginBottom: '12px' }}>
+          {([
+            { action: 'volume_down', label: '音量 -' },
+            { action: 'volume_up', label: '音量 +' },
+            { action: 'volume_get', label: '查询音量' },
+            { action: 'theme_dark', label: '深色' },
+            { action: 'theme_light', label: '浅色' },
+            { action: 'mode_desk', label: '桌搭' },
+            { action: 'mode_living', label: '客厅' },
+            { action: 'mode_custom', label: '自定义' },
+            { action: 'stop_audio', label: '停播' },
+            { action: 'reload', label: '刷新' },
+          ]).map((btn) => (
+            <GlassButton
+              key={btn.action}
+              variant="glass"
+              size="sm"
+              disabled={qaRunning === btn.action}
+              onClick={() => void handleRunQuickAction(btn.action, btn.label)}
+            >
+              {btn.label}
+            </GlassButton>
+          ))}
+        </div>
+
+        <div className="control-label" style={{ marginBottom: '6px' }}>内置本地触发词速览</div>
+        <div className="kw-list" style={{ marginBottom: '14px' }}>
+          {[
+            '念早报 / 念晚报',
+            '调大音量 / 调小音量 / 音量调到50%',
+            '桌搭模式 / 客厅模式 / 自定义模式',
+            '深色模式 / 浅色模式 / 自动主题',
+            '极光深海 / 暖晨瓷白 / 午夜星云 / 暖琥暮霭',
+            '纯无界 / 极淡雾面',
+            '停止播报 / 刷新面板',
+          ].map((tag) => (
+            <span key={tag} className="kw-pill">{tag}</span>
+          ))}
+        </div>
+
+        <div style={{ paddingTop: '12px', borderTop: '1px solid var(--border-subtle)' }}>
+          <div className="control-label" style={{ marginBottom: '6px' }}>自定义本地快捷规则（保存后生效）</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '8px' }}>
+            {(v.quick_actions_custom ?? []).length === 0 ? (
+              <div className="control-desc">暂无自定义规则，下方可添加「短语 → 动作」映射。</div>
+            ) : (
+              (v.quick_actions_custom ?? []).map((rule, idx) => (
+                <div
+                  key={`${rule.phrase}-${idx}`}
+                  className="solid-tile"
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '6px 10px' }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <span className="control-label" style={{ fontSize: '13px' }}>{rule.phrase}</span>
+                    <span className="control-desc" style={{ marginLeft: '8px', fontSize: '12px' }}>
+                      → {QUICK_ACTION_LABELS[rule.action] || rule.action}
+                      {rule.value ? ` (${rule.value})` : ''}
+                    </span>
+                  </div>
+                  <GlassButton
+                    variant="clear"
+                    size="sm"
+                    onClick={() =>
+                      onUpdateVoice({
+                        quick_actions_custom: (v.quick_actions_custom ?? []).filter((_, i) => i !== idx),
+                      })
+                    }
+                    icon={<Trash2 size={13} />}
+                    aria-label={`移除 ${rule.phrase}`}
+                  />
+                </div>
+              ))
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              type="text"
+              className="native-input"
+              style={{ width: '150px' }}
+              placeholder="触发短语，如 安静一点"
+              value={qaPhrase}
+              onChange={(e) => setQaPhrase(e.target.value)}
+            />
+            <select
+              className="native-select"
+              style={{ width: '175px' }}
+              value={qaAction}
+              onChange={(e) => {
+                setQaAction(e.target.value as QuickActionId);
+                setQaValue('');
+              }}
+              aria-label="执行动作"
+            >
+              {QUICK_ACTION_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>{opt.label}</option>
+              ))}
+            </select>
+            {selectedQaMeta?.valueHint && (
+              <input
+                type="text"
+                className="native-input"
+                style={{ width: '165px' }}
+                placeholder={selectedQaMeta.valueHint}
+                value={qaValue}
+                onChange={(e) => setQaValue(e.target.value)}
+              />
+            )}
+            <GlassButton
+              variant="glass"
+              size="sm"
+              onClick={() => {
+                const phrase = qaPhrase.trim();
+                if (!phrase) {
+                  onToast('请输入触发短语', false);
+                  return;
+                }
+                if (selectedQaMeta?.valueHint && !qaValue.trim()) {
+                  onToast(`请输入参数（${selectedQaMeta.valueHint}）`, false);
+                  return;
+                }
+                onUpdateVoice({
+                  quick_actions_custom: [
+                    ...(v.quick_actions_custom ?? []),
+                    { phrase, action: qaAction, value: qaValue.trim() || undefined },
+                  ],
+                });
+                setQaPhrase('');
+                setQaValue('');
+                onToast('已添加规则，点击底部“保存并生效”应用');
+              }}
+              icon={<Plus size={14} />}
+            >
+              添加
+            </GlassButton>
+          </div>
+        </div>
+      </section>
 
       {/* Security Baseline Status (Feature C) */}
       <section className="content-card">

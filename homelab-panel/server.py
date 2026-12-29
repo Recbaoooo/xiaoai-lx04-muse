@@ -201,8 +201,55 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "thinking_phrase": "嗯，让我想一下",
         "max_tts_chars": 240,
         "auto_return_sec": 18,
+        "quick_actions_enabled": True,
+        "quick_actions_custom": [],
     },
 }
+
+
+ALLOWED_QUICK_ACTIONS = (
+    "play_briefing_morning",
+    "play_briefing_evening",
+    "mode_desk",
+    "mode_living",
+    "mode_custom",
+    "next_preset",
+    "theme_dark",
+    "theme_light",
+    "theme_auto",
+    "aura_mood",
+    "aura_surf",
+    "aura_font",
+    "volume_up",
+    "volume_down",
+    "volume_set",
+    "volume_get",
+    "stop_audio",
+    "reload",
+)
+
+
+def _sanitize_quick_actions(raw: Any) -> list[dict[str, str]]:
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, str]] = []
+    seen_phrases: set[str] = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        phrase = str(item.get("phrase") or "").strip()[:24]
+        action = str(item.get("action") or "").strip().lower()
+        value = str(item.get("value") or "").strip()[:32]
+        if not phrase or action not in ALLOWED_QUICK_ACTIONS:
+            continue
+        key = phrase.lower()
+        if key in seen_phrases:
+            continue
+        seen_phrases.add(key)
+        out.append({"phrase": phrase, "action": action, "value": value})
+        if len(out) >= 30:
+            break
+    return out
 
 
 def _safe_float(val: Any, lo: float, hi: float, fallback: float) -> float:
@@ -920,20 +967,213 @@ def _play_briefing_slot(slot: str = "latest", from_gadget: bool = False) -> dict
     }
 
 
+def _adb_base_cmd() -> list[str]:
+    serial = os.environ.get("LX04_ADB_SERIAL", "").strip()
+    if serial and re.fullmatch(r"[A-Za-z0-9.:_-]{1,64}", serial):
+        return ["adb", "-s", serial]
+    return ["adb"]
+
+
+def _lx04_volume(op: str, value: str = "") -> dict[str, Any]:
+    base = _adb_base_cmd()
+    try:
+        res = subprocess.run(
+            base + ["shell", "media", "volume", "--stream", "3", "--get"],
+            capture_output=True,
+            text=True,
+            timeout=4,
+        )
+    except Exception:
+        return {"ok": False, "error": "adb_unavailable"}
+    out = (res.stdout or "") + "\n" + (res.stderr or "")
+    m = re.search(r"volume is (\d+) in range \[(\d+)\.\.(\d+)\]", out)
+    if res.returncode != 0 or not m:
+        return {"ok": False, "error": "adb_unavailable"}
+    cur, lo, hi = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    if hi <= lo:
+        hi = 20
+    if op == "get":
+        return {"ok": True, "volume": cur, "min": lo, "max": hi, "pct": round(cur * 100 / max(1, hi))}
+    val_s = str(value or "").strip()
+    if op in ("up", "down"):
+        step = 2
+        if val_s:
+            ms = re.search(r"\d+", val_s)
+            if ms:
+                step = max(1, min(5, int(ms.group(0))))
+        target = min(hi, cur + step) if op == "up" else max(lo, cur - step)
+    elif op == "set":
+        ms = re.search(r"\d+", val_s)
+        if not ms:
+            return {"ok": False, "error": "invalid_volume_value"}
+        num = int(ms.group(0))
+        if "%" in val_s or num > hi:
+            pct = max(0, min(100, num))
+            target = round(lo + (hi - lo) * pct / 100)
+        else:
+            target = max(lo, min(hi, num))
+    else:
+        return {"ok": False, "error": "invalid_volume_op"}
+    try:
+        res2 = subprocess.run(
+            base + ["shell", "media", "volume", "--stream", "3", "--set", str(target)],
+            capture_output=True,
+            text=True,
+            timeout=4,
+        )
+    except Exception:
+        return {"ok": False, "error": "adb_unavailable"}
+    if res2.returncode != 0:
+        return {"ok": False, "error": "adb_unavailable"}
+    return {
+        "ok": True,
+        "volume": target,
+        "min": lo,
+        "max": hi,
+        "pct": round(target * 100 / max(1, hi)),
+        "note": "Volume updated on LX04; give only one brief confirmation sentence.",
+    }
+
+
+def _execute_panel_action(action: str, value: str = "") -> tuple[dict[str, Any], int]:
+    act = str(action or "").strip().lower()
+    val = str(value or "").strip()
+    brief_note = "Action completed on LX04; reply with at most one brief confirmation sentence."
+
+    if act == "play_briefing_morning":
+        res = _play_briefing_slot("morning")
+        return res, (200 if res.get("ok") else 404)
+    if act == "play_briefing_evening":
+        res = _play_briefing_slot("evening")
+        return res, (200 if res.get("ok") else 404)
+    if act in ("mode_desk", "mode_living", "mode_custom"):
+        mode = act.split("_", 1)[1]
+        with _cfg_lock:
+            _config.setdefault("display", {})["mode"] = mode
+            _save_config(_config)
+        return {"ok": True, "action": act, "mode": mode, "note": brief_note}, 200
+    if act == "next_preset":
+        with _cfg_lock:
+            layouts = _sanitize_layouts(_config.get("layouts"))
+            _config["layouts"] = layouts
+            cur_id = str((_config.get("display") or {}).get("active_layout_id") or "")
+            ids = [l["id"] for l in layouts]
+            nxt = ids[(ids.index(cur_id) + 1) % len(ids)] if cur_id in ids else ids[0]
+            _config["display"]["mode"] = "custom"
+            _config["display"]["active_layout_id"] = nxt
+            _save_config(_config)
+        return {"ok": True, "action": act, "active_layout_id": nxt, "note": brief_note}, 200
+    if act in ("theme_dark", "theme_light", "theme_auto"):
+        tmode = act.split("_", 1)[1]
+        with _cfg_lock:
+            _config.setdefault("theme", {})["mode"] = tmode
+            _save_config(_config)
+        return {"ok": True, "action": act, "theme": tmode, "note": brief_note}, 200
+    if act == "aura_mood":
+        if val not in ALLOWED_AURA_MOODS:
+            return {"ok": False, "error": "invalid aura_mood"}, 400
+        with _cfg_lock:
+            _config.setdefault("display", {})["aura_mood"] = val
+            _save_config(_config)
+        return {"ok": True, "action": act, "aura_mood": val, "note": brief_note}, 200
+    if act == "aura_surf":
+        if val not in ALLOWED_AURA_SURFS:
+            return {"ok": False, "error": "invalid aura_surf"}, 400
+        with _cfg_lock:
+            _config.setdefault("display", {})["aura_surf"] = val
+            _save_config(_config)
+        return {"ok": True, "action": act, "aura_surf": val, "note": brief_note}, 200
+    if act == "aura_font":
+        if val not in ALLOWED_AURA_FONTS:
+            return {"ok": False, "error": "invalid aura_font"}, 400
+        with _cfg_lock:
+            _config.setdefault("display", {})["aura_font"] = val
+            _save_config(_config)
+        return {"ok": True, "action": act, "aura_font": val, "note": brief_note}, 200
+    if act in ("volume_up", "volume_down", "volume_set", "volume_get"):
+        op = act.split("_", 1)[1]
+        vres = _lx04_volume(op, val)
+        vres["action"] = act
+        if vres.get("ok"):
+            return vres, 200
+        code = 400 if vres.get("error") == "invalid_volume_value" else 503
+        return vres, code
+    if act == "stop_audio":
+        _send_vb_cmd("stop_call")
+        with _state_lock:
+            _state["stop_seq"] += 1
+            _state["busy"] = False
+            _state["muse_state"] = "idle"
+            _state["auto_return_at"] = 0.0
+        return {"ok": True, "action": act, "note": brief_note}, 200
+    if act == "reload":
+        with _state_lock:
+            _state["cmd_action"] = "reload"
+            _state["cmd_seq"] += 1
+        return {"ok": True, "action": act, "note": brief_note}, 200
+    if act == "set_reminder":
+        with _cfg_lock:
+            _config.setdefault("mascot", {})["reminder"] = val[:120]
+            _save_config(_config)
+        return {"ok": True, "action": act, "reminder": val[:120], "note": brief_note}, 200
+    if act == "status":
+        snap = collector.snapshot()
+        with _cfg_lock:
+            mode = (_config.get("display") or {}).get("mode", "desk")
+            theme = (_config.get("theme") or {}).get("mode", "auto")
+            aura = _resolve_aura_cfg(_config)
+        return {
+            "ok": True,
+            "mode": mode,
+            "theme": theme,
+            "aura": aura,
+            "weather": snap["weather"],
+            "network": {"online": snap["network"]["online"], "latency_ms": snap["network"]["latency_ms"]},
+            "homelab": {"cpu_pct": snap["homelab"]["cpu_pct"], "mem_pct": snap["homelab"]["mem_pct"], "services": snap["homelab"]["services"]},
+        }, 200
+    return {"ok": False, "error": "invalid action"}, 400
+
+
 def _try_quick_action(text: str) -> dict[str, Any] | None:
     q = (text or "").strip().lower()
-    if not q or len(q) > 24:
+    if not q or len(q) > 28:
         return None
+    with _cfg_lock:
+        vcfg = _config.get("voice") or {}
+        if not bool(vcfg.get("quick_actions_enabled", True)):
+            return None
+        custom_rules = _sanitize_quick_actions(vcfg.get("quick_actions_custom"))
+
+    # 1. User-defined custom rules (longest phrase wins)
+    for rule in sorted(custom_rules, key=lambda r: len(r["phrase"]), reverse=True):
+        if rule["phrase"].lower() in q:
+            res, _ = _execute_panel_action(rule["action"], rule.get("value", ""))
+            return {"quick_action": rule["action"], "matched_phrase": rule["phrase"], **res}
+
     if any(w in q for w in ("什么", "为什么", "怎么", "吗", "多少", "谁", "哪", "?", "？")):
         return None
-    # Morning/evening briefing playback
+    # 2. Morning/evening briefing playback
     if any(k in q for k in ("晨报", "早报")):
         if any(v in q for v in ("念", "读", "播", "听", "看", "打开", "放", "今早", "今日", "今天")):
-            return {"quick_action": "play_briefing_morning", **_play_briefing_slot("morning")}
+            res, _ = _execute_panel_action("play_briefing_morning")
+            return {"quick_action": "play_briefing_morning", **res}
     if "晚报" in q:
         if any(v in q for v in ("念", "读", "播", "听", "看", "打开", "放", "今晚", "今日", "今天")):
-            return {"quick_action": "play_briefing_evening", **_play_briefing_slot("evening")}
-    # Display modes
+            res, _ = _execute_panel_action("play_briefing_evening")
+            return {"quick_action": "play_briefing_evening", **res}
+    # 3. Hardware volume control
+    mv = re.search(r"(?:音量(?:调到|调至|设为|设置为|改成)|把音量(?:调到|调至|设为))[^\d]{0,4}(\d{1,3}\s*%?)", q)
+    if mv:
+        val = mv.group(1).replace(" ", "")
+        res, _ = _execute_panel_action("volume_set", val)
+        return {"quick_action": "volume_set", **res}
+    if any(k in q for k in ("调大音量", "音量调大", "声音大一点", "音量大一点", "大声一点", "大声点")):
+        res, _ = _execute_panel_action("volume_up")
+        return {"quick_action": "volume_up", **res}
+    if any(k in q for k in ("调小音量", "调低音量", "音量调小", "音量调低", "声音小一点", "音量小一点", "小声一点", "小声点")):
+        res, _ = _execute_panel_action("volume_down")
+        return {"quick_action": "volume_down", **res}
+    # 4. Display modes
     mode_target = None
     if "客厅模式" in q or q in ("切客厅", "切换客厅"):
         mode_target = "living"
@@ -942,11 +1182,9 @@ def _try_quick_action(text: str) -> dict[str, Any] | None:
     elif "自定义模式" in q or "自定义布局" in q:
         mode_target = "custom"
     if mode_target:
-        with _cfg_lock:
-            _config.setdefault("display", {})["mode"] = mode_target
-            _save_config(_config)
-        return {"ok": True, "quick_action": f"mode_{mode_target}", "mode": mode_target}
-    # Theme switching
+        res, _ = _execute_panel_action(f"mode_{mode_target}")
+        return {"quick_action": f"mode_{mode_target}", **res}
+    # 5. Theme switching
     theme_target = None
     if any(k in q for k in ("深色模式", "夜间模式", "暗黑模式", "暗色模式")):
         theme_target = "dark"
@@ -955,24 +1193,24 @@ def _try_quick_action(text: str) -> dict[str, Any] | None:
     elif "自动主题" in q or "自动模式" in q:
         theme_target = "auto"
     if theme_target:
-        with _cfg_lock:
-            _config.setdefault("theme", {})["mode"] = theme_target
-            _save_config(_config)
-        return {"ok": True, "quick_action": f"theme_{theme_target}", "theme": theme_target}
-    # Stop / refresh
+        res, _ = _execute_panel_action(f"theme_{theme_target}")
+        return {"quick_action": f"theme_{theme_target}", **res}
+    # 6. Aura moods & surfaces
+    for kw, mood in (("极光深海", "aurora"), ("暖晨瓷白", "porcelain"), ("午夜星云", "nebula"), ("暖琥暮霭", "dusk")):
+        if kw in q:
+            res, _ = _execute_panel_action("aura_mood", mood)
+            return {"quick_action": "aura_mood", **res}
+    for kw, surf in (("纯无界", "pure"), ("极淡雾面", "veil")):
+        if kw in q:
+            res, _ = _execute_panel_action("aura_surf", surf)
+            return {"quick_action": "aura_surf", **res}
+    # 7. Stop / refresh
     if any(k in q for k in ("停止播报", "别念了", "暂停播报", "闭嘴", "静音")):
-        _send_vb_cmd("stop_call")
-        with _state_lock:
-            _state["stop_seq"] += 1
-            _state["busy"] = False
-            _state["muse_state"] = "idle"
-            _state["auto_return_at"] = 0.0
-        return {"ok": True, "quick_action": "stop_audio"}
+        res, _ = _execute_panel_action("stop_audio")
+        return {"quick_action": "stop_audio", **res}
     if any(k in q for k in ("刷新屏幕", "刷新面板", "重载面板")):
-        with _state_lock:
-            _state["cmd_action"] = "reload"
-            _state["cmd_seq"] += 1
-        return {"ok": True, "quick_action": "reload"}
+        res, _ = _execute_panel_action("reload")
+        return {"quick_action": "reload", **res}
     return None
 
 _vb_lock = threading.Lock()
@@ -1501,6 +1739,8 @@ async def update_config(request: Request) -> JSONResponse:
         tts_r = str(v_cfg.get("tts_rate") or "").strip()
         if not re.fullmatch(r"[+-]?\d{1,2}%", tts_r):
             v_cfg["tts_rate"] = str(old_v.get("tts_rate") or "+6%")
+        v_cfg["quick_actions_enabled"] = bool(v_cfg.get("quick_actions_enabled", True))
+        v_cfg["quick_actions_custom"] = _sanitize_quick_actions(v_cfg.get("quick_actions_custom"))
         # Sanitize custom layouts and ensure active_layout_id and aura display prefs exist
         merged["layouts"] = _sanitize_layouts(merged.get("layouts"))
         active_id, _ = _resolve_active_layout(merged)
@@ -2095,67 +2335,25 @@ async def gadget_briefing(request: Request) -> JSONResponse:
     return JSONResponse({"ok": False, "error": "invalid action (expected save|play|latest)"}, status_code=400)
 
 
+@app.post("/api/quick_actions/run")
+async def run_quick_action(request: Request) -> JSONResponse:
+    body = await request.json()
+    action = str((body or {}).get("action") or "").strip().lower()
+    value = str((body or {}).get("value") or "").strip()
+    if action not in ALLOWED_QUICK_ACTIONS:
+        return JSONResponse({"ok": False, "error": "invalid action"}, status_code=400)
+    res, code = _execute_panel_action(action, value)
+    return JSONResponse(res, status_code=code)
+
+
 @app.post("/api/gadget/panel")
 async def gadget_panel(request: Request) -> JSONResponse:
     _require_gadget_auth(request)
     body = await request.json()
     action = str(body.get("action") or "").strip().lower()
     val = str(body.get("value") or "").strip()
-    if action in ("mode_desk", "mode_living", "mode_custom"):
-        mode = action.split("_", 1)[1]
-        with _cfg_lock:
-            _config.setdefault("display", {})["mode"] = mode
-            _save_config(_config)
-        return JSONResponse({"ok": True, "action": action, "mode": mode})
-    if action == "next_preset":
-        with _cfg_lock:
-            layouts = _sanitize_layouts(_config.get("layouts"))
-            _config["layouts"] = layouts
-            cur_id = str((_config.get("display") or {}).get("active_layout_id") or "")
-            ids = [l["id"] for l in layouts]
-            nxt = ids[(ids.index(cur_id) + 1) % len(ids)] if cur_id in ids else ids[0]
-            _config["display"]["mode"] = "custom"
-            _config["display"]["active_layout_id"] = nxt
-            _save_config(_config)
-        return JSONResponse({"ok": True, "action": action, "active_layout_id": nxt})
-    if action in ("theme_dark", "theme_light", "theme_auto"):
-        tmode = action.split("_", 1)[1]
-        with _cfg_lock:
-            _config.setdefault("theme", {})["mode"] = tmode
-            _save_config(_config)
-        return JSONResponse({"ok": True, "action": action, "theme": tmode})
-    if action == "stop_audio":
-        _send_vb_cmd("stop_call")
-        with _state_lock:
-            _state["stop_seq"] += 1
-            _state["busy"] = False
-            _state["muse_state"] = "idle"
-            _state["auto_return_at"] = 0.0
-        return JSONResponse({"ok": True, "action": action})
-    if action == "reload":
-        with _state_lock:
-            _state["cmd_action"] = "reload"
-            _state["cmd_seq"] += 1
-        return JSONResponse({"ok": True, "action": action})
-    if action == "set_reminder":
-        with _cfg_lock:
-            _config.setdefault("mascot", {})["reminder"] = val[:120]
-            _save_config(_config)
-        return JSONResponse({"ok": True, "action": action, "reminder": val[:120]})
-    if action == "status":
-        snap = collector.snapshot()
-        with _cfg_lock:
-            mode = (_config.get("display") or {}).get("mode", "desk")
-            theme = (_config.get("theme") or {}).get("mode", "auto")
-        return JSONResponse({
-            "ok": True,
-            "mode": mode,
-            "theme": theme,
-            "weather": snap["weather"],
-            "network": {"online": snap["network"]["online"], "latency_ms": snap["network"]["latency_ms"]},
-            "homelab": {"cpu_pct": snap["homelab"]["cpu_pct"], "mem_pct": snap["homelab"]["mem_pct"], "services": snap["homelab"]["services"]},
-        })
-    return JSONResponse({"ok": False, "error": "invalid action"}, status_code=400)
+    res, code = _execute_panel_action(action, val)
+    return JSONResponse(res, status_code=code)
 
 
 @app.websocket("/ws/voice")

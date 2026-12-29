@@ -231,6 +231,32 @@ export interface DashboardData {
   lx04_last_seen_sec: number | null;
 }
 
+export type QuickActionId =
+  | 'play_briefing_morning'
+  | 'play_briefing_evening'
+  | 'mode_desk'
+  | 'mode_living'
+  | 'mode_custom'
+  | 'next_preset'
+  | 'theme_dark'
+  | 'theme_light'
+  | 'theme_auto'
+  | 'aura_mood'
+  | 'aura_surf'
+  | 'aura_font'
+  | 'volume_up'
+  | 'volume_down'
+  | 'volume_set'
+  | 'volume_get'
+  | 'stop_audio'
+  | 'reload';
+
+export interface QuickActionRule {
+  phrase: string;
+  action: QuickActionId;
+  value?: string;
+}
+
 export interface PanelConfig {
   weather: {
     city: string;
@@ -282,6 +308,8 @@ export interface PanelConfig {
     thinking_phrase: string;
     max_tts_chars: number;
     auto_return_sec: number;
+    quick_actions_enabled?: boolean;
+    quick_actions_custom?: QuickActionRule[];
   };
 }
 

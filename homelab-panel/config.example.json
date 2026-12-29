@@ -75,6 +75,8 @@
     "thinking_tts_enabled": true,
     "thinking_phrase": "嗯，让我想一下",
     "max_tts_chars": 240,
-    "auto_return_sec": 18
+    "auto_return_sec": 18,
+    "quick_actions_enabled": true,
+    "quick_actions_custom": []
   }
 }

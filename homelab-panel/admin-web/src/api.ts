@@ -87,6 +87,21 @@ export function sendLx04Action(action: Lx04Action): Promise<ApiOkResponse> {
   return requestJson('POST', '/api/lx04/action', { action });
 }
 
+export function runQuickAction(
+  action: string,
+  value?: string,
+): Promise<{
+  ok: boolean;
+  error?: string;
+  volume?: number;
+  min?: number;
+  max?: number;
+  pct?: number;
+  action?: string;
+}> {
+  return requestJson('POST', '/api/quick_actions/run', { action, value: value ?? '' });
+}
+
 export function fetchBackgrounds(): Promise<{ items: BackgroundItem[] }> {
   return requestJson('GET', '/api/backgrounds');
 }
