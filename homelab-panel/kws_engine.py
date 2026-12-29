@@ -15,6 +15,7 @@ import queue
 import threading
 import time
 from array import array
+from collections import deque
 from pathlib import Path
 from typing import Callable
 
@@ -32,10 +33,9 @@ ZH_MODEL_DIR = MODELS_DIR / "sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-
 EN_MODEL_DIR = MODELS_DIR / "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
 
 ZH_KEYWORDS_DEFAULT: list[tuple[str, str]] = [
-    ("h ēi m iù s ī", "嘿缪斯"),
-    ("h āi m iù s ī", "嗨缪斯"),
     ("n ǐ h ǎo m iù s ī", "你好缪斯"),
-    ("h ā l óu m iù s ī", "哈喽缪斯"),
+    ("n ǐ h ǎo m ù s ī", "你好缪斯"),
+    ("h ēi m iù s ī", "嘿缪斯"),
 ]
 
 EN_KEYWORDS_DEFAULT: list[tuple[str, str]] = [
@@ -66,13 +66,13 @@ def _normalize_extra_keywords(raw: list[dict] | None) -> list[tuple[str, str]]:
 # Per-model sensitivity presets tuned on positive (EN/ZH TTS at 0dB & -26dB*8) and negative (XiaoAi/music/news/chat) clips.
 SENSITIVITY_PRESETS = {
     "low": {"zh_score": 1.4, "zh_threshold": 0.30, "en_score": 1.4, "en_threshold": 0.22},
-    "default": {"zh_score": 1.5, "zh_threshold": 0.25, "en_score": 1.5, "en_threshold": 0.12},
-    "high": {"zh_score": 2.05, "zh_threshold": 0.14, "en_score": 1.95, "en_threshold": 0.06},
+    "default": {"zh_score": 1.7, "zh_threshold": 0.22, "en_score": 1.6, "en_threshold": 0.12},
+    "high": {"zh_score": 2.0, "zh_threshold": 0.16, "en_score": 1.9, "en_threshold": 0.08},
 }
 
 
 class OnePoleHpf:
-    """1-pole DC/rumble high-pass filter (~78 Hz cutoff) with adaptive far-field AGC & soft-knee limiter."""
+    """1-pole DC/rumble high-pass filter (~78 Hz cutoff) with adaptive far-field AGC & energy gate."""
 
     def __init__(self, alpha: float = 0.97) -> None:
         self._alpha = alpha
@@ -80,12 +80,22 @@ class OnePoleHpf:
         self._y1 = 0.0
         self._noise_floor = 3.0
         self._agc_gain = 8.0
+        self._recent_rms: deque[float] = deque(maxlen=25)
+
+    @property
+    def noise_floor(self) -> float:
+        return self._noise_floor
+
+    def has_speech_energy(self) -> bool:
+        peak = max(self._recent_rms) if self._recent_rms else 0.0
+        return peak >= max(2.2, self._noise_floor * 1.45)
 
     def reset(self) -> None:
         self._x1 = 0.0
         self._y1 = 0.0
         self._noise_floor = 3.0
         self._agc_gain = 8.0
+        self._recent_rms.clear()
 
     def process_to_float(self, pcm_s16le: bytes, gain: float) -> list[float]:
         n = len(pcm_s16le) // 2
@@ -109,9 +119,10 @@ class OnePoleHpf:
         self._y1 = y1
 
         rms = math.sqrt(sq_sum / n)
+        self._recent_rms.append(rms)
         base_gain = max(1.0, float(gain))
-        max_gain = max(base_gain * 8.0, 85.0)
-        if rms > max(3.5, self._noise_floor * 2.2):
+        max_gain = max(base_gain * 10.0, 120.0)
+        if rms > max(2.2, self._noise_floor * 1.55):
             target_gain = max(base_gain, min(max_gain, (0.18 * 32768.0) / max(rms, 1.0)))
             if target_gain > self._agc_gain:
                 # Instant attack on speech onset so first syllable is never attenuated
@@ -186,6 +197,7 @@ class DualKwsEngine:
         data_dir: Path | None = None,
         extra_zh: list[dict] | None = None,
         extra_en: list[dict] | None = None,
+        use_default_zh: bool = True,
     ) -> None:
         self._on_wake = on_wake
         self._refractory_sec = refractory_sec
@@ -193,6 +205,7 @@ class DualKwsEngine:
         self._data_dir = (data_dir or MODELS_DIR).resolve()
         self._extra_zh = _normalize_extra_keywords(extra_zh)
         self._extra_en = _normalize_extra_keywords(extra_en)
+        self._use_default_zh = bool(use_default_zh)
         self._queue: queue.Queue[tuple[bytes, float] | None] = queue.Queue(maxsize=40)
         self._hpf = OnePoleHpf(alpha=0.97)
         self._lock = threading.Lock()
@@ -213,10 +226,15 @@ class DualKwsEngine:
         self._en_kw_file = self._data_dir / "kws_keywords_en.txt"
         self._worker: threading.Thread | None = None
 
+    def _active_zh_list_locked(self) -> list[tuple[str, str]]:
+        if self._extra_zh and not self._use_default_zh:
+            return list(self._extra_zh)
+        return list(self._extra_zh) + list(ZH_KEYWORDS_DEFAULT)
+
     @property
     def keyword_labels(self) -> list[str]:
         with self._lock:
-            combined = list(self._extra_zh) + list(ZH_KEYWORDS_DEFAULT) + list(self._extra_en) + list(EN_KEYWORDS_DEFAULT)
+            combined = self._active_zh_list_locked() + list(self._extra_en) + list(EN_KEYWORDS_DEFAULT)
         seen: set[str] = set()
         labels: list[str] = []
         for _, lbl in combined:
@@ -272,13 +290,20 @@ class DualKwsEngine:
                 self._sensitivity = sens
                 self._reload_pending = True
 
-    def reload_keywords(self, extra_zh: list[dict] | None = None, extra_en: list[dict] | None = None) -> None:
+    def reload_keywords(
+        self,
+        extra_zh: list[dict] | None = None,
+        extra_en: list[dict] | None = None,
+        use_default_zh: bool | None = None,
+    ) -> None:
         nzh = _normalize_extra_keywords(extra_zh)
         nen = _normalize_extra_keywords(extra_en)
         with self._lock:
-            if nzh != self._extra_zh or nen != self._extra_en:
+            next_def = self._use_default_zh if use_default_zh is None else bool(use_default_zh)
+            if nzh != self._extra_zh or nen != self._extra_en or next_def != self._use_default_zh:
                 self._extra_zh = nzh
                 self._extra_en = nen
+                self._use_default_zh = next_def
                 self._reload_pending = True
 
     def feed_pcm(self, pcm_s16le: bytes, gain: float) -> None:
@@ -319,12 +344,10 @@ class DualKwsEngine:
             gc.collect()
             with self._lock:
                 sens = self._sensitivity
-                extra_zh = list(self._extra_zh)
-                extra_en = list(self._extra_en)
+                zh_list = self._active_zh_list_locked()
+                en_list = list(self._extra_en) + list(EN_KEYWORDS_DEFAULT)
             preset = SENSITIVITY_PRESETS[sens]
             self._data_dir.mkdir(parents=True, exist_ok=True)
-            zh_list = extra_zh + list(ZH_KEYWORDS_DEFAULT)
-            en_list = extra_en + list(EN_KEYWORDS_DEFAULT)
             _write_keywords_file(self._zh_kw_file, zh_list)
             _write_keywords_file(self._en_kw_file, en_list)
             zh = _build_spotter(
@@ -450,6 +473,10 @@ class DualKwsEngine:
 
             if detected:
                 display = detected.replace("_", " ")
+                if not self._hpf.has_speech_energy():
+                    log.info("Suppressed quiet-room false wake (%s, nf=%.2f)", display, self._hpf.noise_floor)
+                    self._reset_streams()
+                    continue
                 now = time.monotonic()
                 if (now - self._last_wake_ts) >= self._refractory_sec:
                     self._last_wake_ts = now

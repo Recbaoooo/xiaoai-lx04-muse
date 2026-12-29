@@ -151,6 +151,7 @@ export interface MuseRuntimeData {
   reminder: string;
   updated_at: number;
   busy: boolean;
+  audio_source?: string;
   media?: MascotMediaStatus;
 }
 
@@ -229,6 +230,8 @@ export interface PanelConfig {
     muse_run_group?: string;
     thread_id: string;
     wake_enabled: boolean;
+    meta_wake_enabled?: boolean;
+    kws_use_default_zh?: boolean;
     wake_sensitivity: WakeSensitivity;
     mic_gain: number;
     playback_gain?: number;

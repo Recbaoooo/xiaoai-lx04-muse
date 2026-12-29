@@ -278,6 +278,7 @@ public final class VoiceBridgeClient {
         long rmsFrames = 0;
         double sumSq0 = 0, sumSq1 = 0, sumSq2 = 0;
         boolean loggedRms = false;
+        boolean useCh1 = false;
         long lastPingMs = System.currentTimeMillis();
         byte[] emptyPing = new byte[0];
 
@@ -300,19 +301,31 @@ public final class VoiceBridgeClient {
                 }
                 if (offset < CAPTURE_BYTES) break;
 
-                int outIdx = 1;
+                // Select stronger mic channel with hysteresis to avoid dual-mic comb filtering (phase cancellation).
+                double frameSq0 = 0;
+                double frameSq1 = 0;
                 for (int i = 0; i < CAPTURE_BYTES; i += 6) {
                     short s0 = (short) ((raw[i] & 0xFF) | (raw[i + 1] << 8));
                     short s1 = (short) ((raw[i + 2] & 0xFF) | (raw[i + 3] << 8));
+                    frameSq0 += (double) s0 * s0;
+                    frameSq1 += (double) s1 * s1;
                     if (!loggedRms) {
                         short s2 = (short) ((raw[i + 4] & 0xFF) | (raw[i + 5] << 8));
                         sumSq0 += (double) s0 * s0;
                         sumSq1 += (double) s1 * s1;
                         sumSq2 += (double) s2 * s2;
                     }
-                    int avg = (s0 + s1) >> 1;
-                    frame[outIdx++] = (byte) (avg & 0xFF);
-                    frame[outIdx++] = (byte) ((avg >> 8) & 0xFF);
+                }
+                if (!useCh1 && frameSq1 > frameSq0 * 1.25) {
+                    useCh1 = true;
+                } else if (useCh1 && frameSq0 > frameSq1 * 1.25) {
+                    useCh1 = false;
+                }
+                int chOffset = useCh1 ? 2 : 0;
+                int outIdx = 1;
+                for (int i = 0; i < CAPTURE_BYTES; i += 6) {
+                    frame[outIdx++] = raw[i + chOffset];
+                    frame[outIdx++] = raw[i + chOffset + 1];
                 }
 
                 if (!loggedRms) {

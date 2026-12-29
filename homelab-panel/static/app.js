@@ -24,6 +24,12 @@
   var lastAudioSeq = -1;
   var lastStopSeq = -1;
   var lastCmdSeq = -1;
+  var voiceReadingLocked = false;
+  var voiceUserScrolled = false;
+  var voiceLastReplyText = "";
+  var voiceFontSizes = [18, 20, 23];
+  var voiceFontLabels = ["字号 小", "字号 A", "字号 大"];
+  var voiceFontIdx = 1;
 
   var ICONS = {
     sun: '<svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="10" fill="#F59E0B"></circle><g stroke="#F59E0B" stroke-width="3.4" stroke-linecap="round"><line x1="24" y1="4" x2="24" y2="9"></line><line x1="24" y1="39" x2="24" y2="44"></line><line x1="4" y1="24" x2="9" y2="24"></line><line x1="39" y1="24" x2="44" y2="24"></line><line x1="9.8" y1="9.8" x2="13.4" y2="13.4"></line><line x1="34.6" y1="34.6" x2="38.2" y2="38.2"></line><line x1="38.2" y1="9.8" x2="34.6" y2="13.4"></line><line x1="13.4" y1="34.6" x2="9.8" y2="38.2"></line></g></svg>',
@@ -37,6 +43,62 @@
 
   var ALL_VID_IDS = ["main-vid", "living-vid", "custom-vid", "voice-vid"];
   var ALL_IMG_IDS = ["main-img", "living-img", "custom-img", "voice-img"];
+
+  function setVoiceLocked(on) {
+    voiceReadingLocked = !!on;
+    var lockBtn = el("btn-voice-lock");
+    var hint = el("voice-foot-hint");
+    if (lockBtn) {
+      setText(lockBtn, voiceReadingLocked ? "🔒 已锁定阅读" : "🔓 自动返回");
+      lockBtn.className = "voice-mini-chip" + (voiceReadingLocked ? " is-active" : "");
+    }
+    if (hint) {
+      setText(hint, voiceReadingLocked ? "已暂停自动返回 · 读完点左下角「返回桌面」" : "上下滑动阅读全文 · 滑动后自动暂停倒计时");
+    }
+  }
+
+  function updateVoiceScrollFade() {
+    var rEl = el("voice-reply");
+    var fadeEl = el("voice-scroll-fade");
+    if (!rEl || !fadeEl) return;
+    var hasMore = (rEl.scrollHeight - rEl.clientHeight - rEl.scrollTop) > 10;
+    fadeEl.style.opacity = hasMore ? "1" : "0";
+  }
+
+  function setVoiceReplyIfChanged(nextText, allowAutoScroll) {
+    var rEl = el("voice-reply");
+    if (!rEl) return;
+    var s = (nextText === null || nextText === undefined) ? "" : String(nextText);
+    if (s === voiceLastReplyText) {
+      return;
+    }
+    var grew = s.length > voiceLastReplyText.length && voiceLastReplyText.length > 0;
+    voiceLastReplyText = s;
+    setText(rEl, s);
+    if (allowAutoScroll && grew && !voiceUserScrolled) {
+      rEl.scrollTop = rEl.scrollHeight;
+    }
+    updateVoiceScrollFade();
+  }
+
+  function updateAudioSourceChip(src) {
+    var chip = el("voice-audio-chip");
+    if (!chip) return;
+    var cls = "voice-mini-chip";
+    if (src === "realtime") {
+      setText(chip, "🔊 实时原声");
+      cls += " is-active";
+    } else if (src === "muse_tts") {
+      setText(chip, "🔊 Muse 原声");
+      cls += " is-active";
+    } else if (src === "edge_tts") {
+      setText(chip, "🔊 语音播报");
+      cls += " is-active";
+    } else {
+      setText(chip, "🎙 待机就绪");
+    }
+    chip.className = cls;
+  }
 
   function el(id) {
     return document.getElementById(id);
@@ -1046,30 +1108,47 @@
     el("living-muse-dot").className = mDotCls;
     setText(el("muse-status-text"), lbl);
     setText(el("living-muse-text"), lblShort);
-    setText(el("voice-state-pill"), lbl);
-    setText(el("muse-remind"), m.reminder || "喊「嘿缪斯 / Hey Muse」");
+    if (el("voice-state-dot")) {
+      el("voice-state-dot").className = "dot " + (currentMascotState === "thinking" ? "dot-amber" : (m.online ? "dot-green" : "dot-red"));
+    }
+    setText(el("voice-state-text"), lblShort);
+    setText(el("muse-remind"), m.reminder || "喊「你好缪斯 / Hey Muse」");
+
+    var isNewTurn = (currentMascotState === "listening" || currentMascotState === "thinking") && (prevSt === "idle" || prevSt === "done");
+    if (isNewTurn) {
+      voiceUserScrolled = false;
+      setVoiceLocked(false);
+      if (el("voice-reply")) {
+        el("voice-reply").scrollTop = 0;
+      }
+    }
 
     if (m.prompt) {
       setText(el("voice-prompt"), "“" + m.prompt + "”");
     }
     if (currentMascotState === "thinking") {
       setText(el("voice-head-title"), currentMascotName + "正在思考…");
-      setText(el("voice-reply"), "正在连接你的 Meta Muse，稍等几秒…");
+      setVoiceReplyIfChanged("正在连接你的 Meta Muse，稍等几秒…", false);
+      setText(el("btn-voice-barge"), "⏹ 取消本次唤醒");
     } else if (currentMascotState === "speaking") {
       setText(el("voice-head-title"), currentMascotName + "正在回答");
-      setText(el("voice-reply"), m.reply || "");
+      setVoiceReplyIfChanged(m.reply || "", true);
+      setText(el("btn-voice-barge"), "🎙 打断继续说");
     } else if (currentMascotState === "listening") {
       setText(el("voice-head-title"), currentMascotName + "正在聆听…");
-      setText(el("voice-reply"), "请说话，我在认真听。");
+      setVoiceReplyIfChanged("请说话，我在认真听。\n\n你可以直接提问，或点击左下角随时返回桌面。", false);
+      setText(el("btn-voice-barge"), "⏹ 结束聆听");
     } else {
       setText(el("voice-head-title"), m.reply ? (currentMascotName + "回复") : ("想问" + currentMascotName + "什么？"));
-      setText(el("voice-reply"), m.reply || (currentMascotName + "已就绪。"));
+      setVoiceReplyIfChanged(m.reply || (currentMascotName + "已就绪。"), false);
+      setText(el("btn-voice-barge"), "🎙 立即对话");
     }
+    updateAudioSourceChip(m.audio_source || "");
 
-    // Auto-show voice overlay during active turn
+    // Auto-show voice overlay during active turn; respect reading lock on auto-return
     if ((currentMascotState === "listening" || currentMascotState === "thinking" || currentMascotState === "speaking") && currentView === "main") {
       setView("voice");
-    } else if (currentMascotState === "idle" && prevSt !== "idle" && currentView === "voice" && !m.busy) {
+    } else if (currentMascotState === "idle" && prevSt !== "idle" && currentView === "voice" && !m.busy && !voiceReadingLocked) {
       setView("main");
     } else {
       applyBodyClasses();
@@ -1195,33 +1274,78 @@
     })(previewBtns[i]);
   }
 
-  // Live voice trigger chip in Voice view
-  var liveBtn = el("btn-voice-live");
-  if (liveBtn) {
-    bindFastTap(liveBtn, function () {
-      setText(el("voice-prompt"), "“手动实时语音对话”");
-      setText(el("voice-head-title"), currentMascotName + "正在聆听…");
-      setText(el("voice-reply"), "请说话，我在认真听。");
-      xhrJson("POST", "/api/voice/trigger", {}, function () {
-        poll();
-      });
+  // Voice overlay buttons & touch scroll auto-lock
+  var voiceReplyNode = el("voice-reply");
+  if (voiceReplyNode) {
+    voiceReplyNode.addEventListener("scroll", function () {
+      var atBottom = (voiceReplyNode.scrollHeight - voiceReplyNode.clientHeight - voiceReplyNode.scrollTop) <= 10;
+      if (voiceReplyNode.scrollTop > 12 && !atBottom) {
+        voiceUserScrolled = true;
+        if (!voiceReadingLocked) {
+          setVoiceLocked(true);
+        }
+      }
+      updateVoiceScrollFade();
+    }, false);
+  }
+
+  var bargeBtn = el("btn-voice-barge");
+  if (bargeBtn) {
+    bindFastTap(bargeBtn, function () {
+      if (currentMascotState === "speaking") {
+        voiceUserScrolled = false;
+        xhrJson("POST", "/api/voice/barge_in", {}, function () { poll(); });
+      } else if (currentMascotState === "listening" || currentMascotState === "thinking") {
+        xhrJson("POST", "/api/audio/stop", {}, function () {
+          setVoiceLocked(false);
+          setView("main");
+          poll();
+        });
+      } else {
+        voiceUserScrolled = false;
+        setVoiceLocked(false);
+        setText(el("voice-prompt"), "“手动实时语音对话”");
+        setText(el("voice-head-title"), currentMascotName + "正在聆听…");
+        setVoiceReplyIfChanged("请说话，我在认真听。", false);
+        xhrJson("POST", "/api/voice/trigger", {}, function () { poll(); });
+      }
     });
   }
 
-  // Quick ask chips in Voice view
-  var askBtns = document.querySelectorAll("[data-ask]");
-  for (var j = 0; j < askBtns.length; j++) {
-    (function (btn) {
-      bindFastTap(btn, function () {
-        var q = btn.getAttribute("data-ask");
-        setText(el("voice-prompt"), "“" + q + "”");
-        setText(el("voice-head-title"), currentMascotName + "正在思考…");
-        setText(el("voice-reply"), "正在连接你的 Meta Muse，稍等几秒…");
-        xhrJson("POST", "/api/muse/ask", { text: q }, function () {
-          poll();
-        });
-      });
-    })(askBtns[j]);
+  var homeBtn = el("btn-voice-home");
+  if (homeBtn) {
+    bindFastTap(homeBtn, function () {
+      setVoiceLocked(false);
+      voiceUserScrolled = false;
+      if (currentMascotState === "speaking" || currentMascotState === "listening" || currentMascotState === "thinking") {
+        xhrJson("POST", "/api/audio/stop", {}, function () {});
+      }
+      setView("main");
+    });
+  }
+
+  var lockToggleBtn = el("btn-voice-lock");
+  if (lockToggleBtn) {
+    bindFastTap(lockToggleBtn, function () {
+      setVoiceLocked(!voiceReadingLocked);
+    });
+  }
+
+  var fontToggleBtn = el("btn-voice-font");
+  if (fontToggleBtn && voiceReplyNode) {
+    bindFastTap(fontToggleBtn, function () {
+      voiceFontIdx = (voiceFontIdx + 1) % voiceFontSizes.length;
+      voiceReplyNode.style.fontSize = voiceFontSizes[voiceFontIdx] + "px";
+      setText(fontToggleBtn, voiceFontLabels[voiceFontIdx]);
+      updateVoiceScrollFade();
+    });
+  }
+
+  var replayBtn = el("btn-voice-replay");
+  if (replayBtn) {
+    bindFastTap(replayBtn, function () {
+      xhrJson("POST", "/api/voice/replay", {}, function () { poll(); });
+    });
   }
 
   function fitViewport() {

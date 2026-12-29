@@ -153,6 +153,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "muse_run_group": "",
         "thread_id": "",
         "wake_enabled": True,
+        "meta_wake_enabled": False,
+        "kws_use_default_zh": True,
         "wake_sensitivity": "default",
         "mic_gain": 6.0,
         "playback_gain": 2.6,
@@ -554,6 +556,7 @@ _state: dict[str, Any] = {
     "state_updated_at": int(time.time()),
     "auto_return_at": 0.0,
     "busy": False,
+    "audio_source": "",
     "audio_seq": 0,
     "audio_url": "",
     "audio_notify_end": False,
@@ -635,6 +638,7 @@ kws_engine = DualKwsEngine(
     data_dir=DATA_DIR,
     extra_zh=_config["voice"].get("kws_zh_extra"),
     extra_en=_config["voice"].get("kws_en_extra"),
+    use_default_zh=bool(_config["voice"].get("kws_use_default_zh", True)),
 )
 
 
@@ -841,6 +845,7 @@ def _ask_muse_worker(text: str, source: str, session_id: str) -> None:
                 _state["busy"] = False
                 if audio_url:
                     _state["muse_state"] = "speaking"
+                    _state["audio_source"] = "edge_tts"
                     _state["audio_url"] = audio_url
                     _state["audio_notify_end"] = True
                     _state["audio_seq"] += 1
@@ -1075,7 +1080,11 @@ async def update_config(request: Request) -> JSONResponse:
     ):
         threading.Thread(target=_ensure_thinking_chime, daemon=True).start()
 
-    kws_engine.reload_keywords(new_v.get("kws_zh_extra"), new_v.get("kws_en_extra"))
+    kws_engine.reload_keywords(
+        new_v.get("kws_zh_extra"),
+        new_v.get("kws_en_extra"),
+        use_default_zh=bool(new_v.get("kws_use_default_zh", True)),
+    )
     kws_engine.set_sensitivity(str(new_v.get("wake_sensitivity", "default")))
     if new_v.get("provider", "none") != "none" and not kws_engine.ready:
         kws_engine.start()
@@ -1154,6 +1163,7 @@ def dashboard(client: str | None = None) -> JSONResponse:
             "reminder": cfg["mascot"].get("reminder", ""),
             "updated_at": st["state_updated_at"],
             "busy": st["busy"],
+            "audio_source": st.get("audio_source", ""),
             "media": _mascot_media_status(cfg),
         },
         "voice_bridge": {
@@ -1313,6 +1323,7 @@ async def voice_event(request: Request) -> JSONResponse:
             _voice_call_ctx["reply_buf"] = ""
             _voice_call_ctx["last_saved_reply"] = ""
             _state["busy"] = True
+            _state["audio_source"] = "realtime"
             _state["muse_state"] = "listening"
             _state["prompt"] = prompt_text
             _state["reply"] = ""
@@ -1334,8 +1345,9 @@ async def voice_event(request: Request) -> JSONResponse:
         delta = str(body.get("text") or "")
         if delta:
             with _state_lock:
-                _voice_call_ctx["reply_buf"] = (_voice_call_ctx["reply_buf"] + delta)[-600:]
+                _voice_call_ctx["reply_buf"] = (_voice_call_ctx["reply_buf"] + delta)[-4000:]
                 _state["muse_state"] = "speaking"
+                _state["audio_source"] = "realtime"
                 _state["reply"] = _voice_call_ctx["reply_buf"]
                 _state["state_updated_at"] = int(time.time())
     elif ev == "transcript_done":
@@ -1377,6 +1389,43 @@ def voice_trigger() -> JSONResponse:
     ok = _send_vb_cmd("trigger_call")
     if not ok:
         return JSONResponse({"ok": False, "error": "voice_bridge_offline"}, status_code=503)
+    return JSONResponse({"ok": True})
+
+
+@app.post("/api/voice/barge_in")
+def voice_barge_in() -> JSONResponse:
+    with _vb_lock:
+        calling = _vb_state.get("state") == "calling"
+    if calling:
+        ok = _send_vb_cmd("barge_in")
+        if ok:
+            with _state_lock:
+                _state["muse_state"] = "listening"
+                _state["audio_source"] = "realtime"
+                _state["state_updated_at"] = int(time.time())
+            return JSONResponse({"ok": True, "action": "barge_in"})
+    # Fallback: stop any TTS playback and start a fresh voice turn if idle
+    with _state_lock:
+        _state["stop_seq"] += 1
+    ok = _send_vb_cmd("trigger_call")
+    if not ok:
+        return JSONResponse({"ok": False, "error": "voice_bridge_offline"}, status_code=503)
+    return JSONResponse({"ok": True, "action": "trigger_call"})
+
+
+@app.post("/api/voice/replay")
+def voice_replay() -> JSONResponse:
+    with _state_lock:
+        url = str(_state.get("audio_url") or "")
+        if not url.startswith("/api/audio/"):
+            return JSONResponse({"ok": False, "error": "no_audio"}, status_code=404)
+        fname = Path(url.rsplit("/", 1)[-1]).name
+        if not (TTS_CACHE_DIR / fname).exists():
+            return JSONResponse({"ok": False, "error": "audio_expired"}, status_code=404)
+        _state["audio_seq"] += 1
+        _state["muse_state"] = "speaking"
+        _state["auto_return_at"] = time.time() + 45
+        _state["state_updated_at"] = int(time.time())
     return JSONResponse({"ok": True})
 
 

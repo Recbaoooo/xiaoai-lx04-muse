@@ -268,12 +268,36 @@ export function VoiceTab({ dashboard, config, onUpdateVoice, onToast }: VoiceTab
             <div className="control-row">
               <div>
                 <div className="control-label">启用本地双语唤醒</div>
-                <div className="control-desc">嘿缪斯 / 你好缪斯 / Hey Muse 及上方自定义词</div>
+                <div className="control-desc">sherpa-onnx 真实语音模型（中英文离线识别）</div>
               </div>
               <GlassSwitch
                 checked={v.wake_enabled}
                 onChange={(checked) => onUpdateVoice({ wake_enabled: checked })}
                 aria-label="启用本地双语唤醒"
+              />
+            </div>
+
+            <div className="control-row">
+              <div>
+                <div className="control-label">启用内置默认中文唤醒词</div>
+                <div className="control-desc">添加自定义四字唤醒词后可关闭，减少词表干扰</div>
+              </div>
+              <GlassSwitch
+                checked={v.kws_use_default_zh ?? true}
+                onChange={(checked) => onUpdateVoice({ kws_use_default_zh: checked })}
+                aria-label="启用内置默认中文唤醒词"
+              />
+            </div>
+
+            <div className="control-row">
+              <div>
+                <div className="control-label">启用 Meta 实验性 Hey Muse 模型</div>
+                <div className="control-desc">合成语音实验模型在安静环境下易误触，默认关闭</div>
+              </div>
+              <GlassSwitch
+                checked={v.meta_wake_enabled ?? false}
+                onChange={(checked) => onUpdateVoice({ meta_wake_enabled: checked })}
+                aria-label="启用 Meta 实验性 Hey Muse 模型"
               />
             </div>
 

@@ -50,6 +50,8 @@
     "muse_run_group": "",
     "thread_id": "",
     "wake_enabled": true,
+    "meta_wake_enabled": false,
+    "kws_use_default_zh": true,
     "wake_sensitivity": "default",
     "mic_gain": 6.0,
     "playback_gain": 2.6,

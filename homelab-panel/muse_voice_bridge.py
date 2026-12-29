@@ -124,6 +124,14 @@ class OnePoleHpf:
         self._noise_floor = 3.0
         self._agc_gain = 8.0
 
+    @property
+    def noise_floor(self) -> float:
+        return self._noise_floor
+
+    @property
+    def last_gain(self) -> float:
+        return self._agc_gain
+
     def reset(self) -> None:
         self._x1 = 0.0
         self._y1 = 0.0
@@ -153,8 +161,8 @@ class OnePoleHpf:
 
         raw_rms = math.sqrt(raw_sq / n)
         base_gain = max(1.0, float(gain))
-        max_gain = max(base_gain * 6.0, 65.0)
-        if raw_rms > max(4.0, self._noise_floor * 2.3):
+        max_gain = max(base_gain * 8.0, 100.0)
+        if raw_rms > max(2.4, self._noise_floor * 1.6):
             desired_gain = (0.16 * 32768.0) / max(raw_rms, 1.0)
             desired_gain = max(base_gain, min(max_gain, desired_gain))
             if desired_gain > self._agc_gain:
@@ -183,6 +191,14 @@ class Pcm16To24:
 
     def __init__(self) -> None:
         self._buf: list[int] = [0]
+
+    @property
+    def noise_floor(self) -> float:
+        return self._noise_floor
+
+    @property
+    def last_gain(self) -> float:
+        return self._agc_gain
 
     def reset(self) -> None:
         self._buf = [0]
@@ -323,6 +339,7 @@ class BridgeServer:
         self._cfg: dict[str, Any] = {
             "thread_id": DEFAULT_THREAD_ID,
             "wake_enabled": True,
+            "meta_wake_enabled": False,
             "wake_sensitivity": "default",
             "mic_gain": 6.0,
             "playback_gain": 2.6,
@@ -335,6 +352,7 @@ class BridgeServer:
         self._preroll: deque[bytes] = deque()
         self._preroll_bytes = 0
         self._call_task: asyncio.Task | None = None
+        self._active_call: VoiceCall | None = None
         self._call_source: CallMicSource | None = None
         self._call_upsampler = Pcm16To24()
         self._call_state = "listening_wake"  # listening_wake | calling | cooldown
@@ -397,6 +415,17 @@ class BridgeServer:
         return max(p for _, p in self._meta_scores)
 
     def _ensure_detector(self) -> None:
+        if not self._cfg.get("meta_wake_enabled", False):
+            old = self._detector
+            self._detector = None
+            self._detector_sens = ""
+            if old is not None:
+                try:
+                    old.close()
+                except Exception:
+                    pass
+                log.info("Meta experimental WakeWordDetector disabled")
+            return
         sens = str(self._cfg.get("wake_sensitivity") or "default").lower()
         if sens not in ("low", "default", "high"):
             sens = "default"
@@ -437,6 +466,7 @@ class BridgeServer:
             return {
                 "thread_id": thread_id,
                 "wake_enabled": bool(v.get("wake_enabled", True)),
+                "meta_wake_enabled": bool(v.get("meta_wake_enabled", False)),
                 "wake_sensitivity": sens,
                 "mic_gain": gain,
                 "playback_gain": play_gain,
@@ -730,18 +760,21 @@ class BridgeServer:
             else:
                 speech_timeout = 12.0
             target_tid = str(self._cfg.get("thread_id") or DEFAULT_THREAD_ID or uuid.uuid4())
-            log.info("Starting VoiceCall on side chat thread_id=%s", target_tid)
+            mic_thresh = int(max(120, min(500, self._hpf.noise_floor * self._hpf.last_gain * 1.35)))
+            log.info("Starting VoiceCall on side chat thread_id=%s mic_threshold=%d", target_tid, mic_thresh)
             call = VoiceCall(
                 session,
                 device_id=node_id,
                 thread_id=target_tid,
                 half_duplex=True,
+                mic_threshold=mic_thresh,
                 idle_timeout=idle_timeout,
                 overall_timeout=180.0,
                 speech_timeout=speech_timeout,
                 speech_after_bytes=preroll_24k_bytes,
                 on_event=on_voice_event,
             )
+            self._active_call = call
             reason = await call.run(mic_source, output, realtime_input=True)
             log.info("VoiceCall ended cleanly: reason=%s had_reply=%s", reason, had_reply)
         except asyncio.CancelledError:
@@ -751,6 +784,7 @@ class BridgeServer:
             reason = f"error:{type(exc).__name__}"
             log.warning("VoiceCall failed (%s)", type(exc).__name__)
         finally:
+            self._active_call = None
             mic_source.close()
             if self._call_source is mic_source:
                 self._call_source = None
@@ -793,6 +827,18 @@ class BridgeServer:
                 src = "manual"
             kw = str(msg.get("keyword") or "")[:64]
             self._start_call(src, kw)
+        elif cmd == "barge_in":
+            call = self._active_call
+            if call is not None and self._call_state == "calling":
+                log.info("Triggering VoiceCall barge_in on request")
+                try:
+                    await call.barge_in()
+                except Exception as exc:
+                    log.warning("barge_in failed (%s)", type(exc).__name__)
+                self.send_frame(MSG_FLUSH, b"")
+                self.post_event({"event": "flushed"})
+            elif self._call_state != "calling":
+                self._start_call("manual")
         elif cmd == "stop_call":
             await self._stop_call()
         elif cmd == "reload_config":

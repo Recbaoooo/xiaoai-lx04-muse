@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=800, maximum-scale=1.0, user-scalable=no">
 <title>LX04 · Muse</title>
-<link rel="stylesheet" href="/static/style.css?v=13">
+<link rel="stylesheet" href="/static/style.css?v=14">
 </head>
 <body class="theme-light state-idle view-main mode-desk">
 <div class="screen" id="screen">
@@ -142,21 +142,39 @@
         <img class="mascot-media mascot-img" id="voice-img" src="/media/mascot/idle" alt="Muse">
         <video class="mascot-media mascot-vid" id="voice-vid" muted="muted" playsinline="playsinline" disableRemotePlayback="disableRemotePlayback" preload="auto"></video>
       </div>
-      <div class="voice-state-pill" id="voice-state-pill">Muse · 待机</div>
+      <div class="voice-state-pill" id="voice-state-pill">
+        <span class="dot dot-green" id="voice-state-dot"></span>
+        <span id="voice-state-text">Muse · 待机</span>
+      </div>
+      <div class="voice-left-actions">
+        <button class="voice-btn voice-btn-primary" type="button" id="btn-voice-barge">🎙 立即对话</button>
+        <button class="voice-btn voice-btn-ghost" type="button" id="btn-voice-home">返回桌面</button>
+      </div>
     </div>
     <div class="card voice-card">
       <div class="voice-card-head">
-        <span class="wave-bars" id="wave-bars">
-          <span></span><span></span><span></span><span></span><span></span>
-        </span>
-        <span class="voice-head-title" id="voice-head-title">想问 Muse 什么？</span>
+        <div class="voice-head-left">
+          <span class="wave-bars" id="wave-bars">
+            <span></span><span></span><span></span><span></span><span></span>
+          </span>
+          <span class="voice-head-title" id="voice-head-title">想问 Muse 什么？</span>
+        </div>
+        <div class="voice-head-badges">
+          <span class="voice-mini-chip is-active" id="voice-audio-chip">🎙 待机就绪</span>
+          <button class="voice-mini-chip" type="button" id="btn-voice-lock">🔓 自动返回</button>
+        </div>
       </div>
-      <div class="voice-prompt" id="voice-prompt">直接说「嘿缪斯 / Hey Muse」开启实时语音</div>
-      <div class="voice-reply" id="voice-reply">已就绪。</div>
-      <div class="quick-asks" id="quick-asks">
-        <button class="chip-btn chip-live" type="button" id="btn-voice-live">🎙 立即对话</button>
-        <button class="chip-btn" type="button" data-ask="用一句话跟我打个招呼吧">打个招呼</button>
-        <button class="chip-btn" type="button" id="chip-dress-advice" data-ask="帮我总结今天穿衣建议，一句话">穿衣建议</button>
+      <div class="voice-prompt" id="voice-prompt">直接说唤醒词开启实时语音</div>
+      <div class="voice-reply-wrap">
+        <div class="voice-reply" id="voice-reply">已就绪。</div>
+        <div class="voice-scroll-fade" id="voice-scroll-fade"></div>
+      </div>
+      <div class="voice-card-foot">
+        <span class="voice-foot-hint" id="voice-foot-hint">上下滑动阅读全文 · 滑动后自动暂停倒计时</span>
+        <div class="voice-foot-btns">
+          <button class="voice-foot-btn" type="button" id="btn-voice-font">字号 A</button>
+          <button class="voice-foot-btn" type="button" id="btn-voice-replay">↻ 重播</button>
+        </div>
       </div>
     </div>
   </div>
@@ -213,6 +231,6 @@
   <div class="bar" id="bottom-bar"></div>
 </div>
 
-<script src="/static/app.js?v=16"></script>
+<script src="/static/app.js?v=17"></script>
 </body>
 </html>
