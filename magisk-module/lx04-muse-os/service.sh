@@ -11,10 +11,17 @@ while [ "$(getprop sys.boot_completed)" != "1" ] && [ "$i" -lt 60 ]; do
 done
 sleep 5
 
-# Auto-grant permissions, overlay, battery whitelist, and default HOME
+# Disable DuraSpeed, auto-grant permissions, overlay, battery whitelist, and default HOME
+setprop persist.duraspeed.app.on 0 >/dev/null 2>&1 || true
 pm grant com.lx04.homelabpanel android.permission.RECORD_AUDIO 2>/dev/null || true
 appops set com.lx04.homelabpanel SYSTEM_ALERT_WINDOW allow 2>/dev/null || true
 dumpsys deviceidle whitelist +com.lx04.homelabpanel 2>/dev/null || true
+# Initialize XiaoAi / MiHome daemon in background once if not running yet
+if ! ps -ef | grep "com.xiaomi.micolauncher" | grep -v grep >/dev/null 2>&1; then
+  am start -n com.xiaomi.micolauncher/.Launcher >/dev/null 2>&1 || true
+  sleep 4
+  echo "[$(date)] initialized com.xiaomi.micolauncher in background" >> "$LOG"
+fi
 cmd package set-home-activity com.lx04.homelabpanel/.MainActivity 2>/dev/null || true
 
 # Opt-in Wi-Fi ADB only (NEVER enabled unless flag file explicitly exists and USB is disconnected)

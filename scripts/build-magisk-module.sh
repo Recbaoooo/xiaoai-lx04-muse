@@ -4,6 +4,16 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="$(tr -d '\r\n' < "$ROOT_DIR/VERSION")"
 APK_PATH="$ROOT_DIR/lx04-shell/build/lx04-panel.apk"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --apk) APK_PATH="$2"; shift 2 ;;
+    *)
+      echo "Usage: $0 [--apk PATH]" >&2
+      exit 1
+      ;;
+  esac
+done
+
 MOD_SRC="$ROOT_DIR/magisk-module/lx04-muse-os"
 OUT_DIR="$ROOT_DIR/dist"
 OUT_ZIP="$OUT_DIR/lx04-muse-os-v${VERSION}.zip"
@@ -17,15 +27,13 @@ STAGE="$(mktemp -d "${TMPDIR:-/tmp}/lx04_mod_XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 
 mkdir -p "$STAGE/META-INF/com/google/android" \
-         "$STAGE/system/priv-app/LX04Panel" \
-         "$STAGE/system/etc/permissions"
+         "$STAGE/system/app/LX04Panel"
 
 cp "$MOD_SRC/module.prop" "$STAGE/module.prop"
 sed -i "s/^version=.*/version=v${VERSION}/" "$STAGE/module.prop"
 cp "$MOD_SRC/customize.sh" "$STAGE/customize.sh"
 cp "$MOD_SRC/service.sh" "$STAGE/service.sh"
-cp "$MOD_SRC/privapp-permissions-lx04panel.xml" "$STAGE/system/etc/permissions/privapp-permissions-lx04panel.xml"
-cp "$APK_PATH" "$STAGE/system/priv-app/LX04Panel/LX04Panel.apk"
+cp "$APK_PATH" "$STAGE/system/app/LX04Panel/LX04Panel.apk"
 
 cat > "$STAGE/META-INF/com/google/android/update-binary" <<'SH'
 #!/sbin/sh
@@ -41,7 +49,7 @@ SH
 echo "#MAGISK" > "$STAGE/META-INF/com/google/android/updater-script"
 
 chmod 0755 "$STAGE/service.sh" "$STAGE/customize.sh" "$STAGE/META-INF/com/google/android/update-binary"
-chmod 0644 "$STAGE/module.prop" "$STAGE/system/etc/permissions/privapp-permissions-lx04panel.xml" "$STAGE/system/priv-app/LX04Panel/LX04Panel.apk"
+chmod 0644 "$STAGE/module.prop" "$STAGE/system/app/LX04Panel/LX04Panel.apk"
 
 mkdir -p "$OUT_DIR"
 rm -f "$OUT_ZIP"

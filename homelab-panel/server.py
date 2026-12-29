@@ -617,10 +617,14 @@ def _save_briefings(data: dict[str, Any]) -> None:
 def _call_bridge_http(path: str, payload: dict[str, Any], timeout: float = 60.0) -> dict[str, Any] | None:
     try:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        headers = {"Content-Type": "application/json"}
+        tok = _load_gadget_token()
+        if tok:
+            headers["X-LX04-Gadget-Token"] = tok
         req = urllib.request.Request(
             f"{VOICE_BRIDGE_HTTP}{path}",
             data=body,
-            headers={"Content-Type": "application/json"},
+            headers=headers,
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -645,68 +649,112 @@ def _write_mp3_atomic(path: Path, raw: bytes) -> bool:
         return False
 
 
-def _cache_briefing_audio_worker(slot: str, text: str, message_id: str, sid: str) -> None:
+def _cache_briefing_audio_worker(
+    slot: str,
+    text: str,
+    message_id: str,
+    sid: str,
+    expected_saved_at: int = 0,
+) -> None:
     if slot not in BRIEFING_SLOTS or not text.strip():
         return
     with _cfg_lock:
         vcfg = dict(_config["voice"])
+    BRIEFINGS_DIR.mkdir(parents=True, exist_ok=True)
     out_path = BRIEFINGS_DIR / f"{slot}.mp3"
+    tag = expected_saved_at or int(time.time() * 1000)
+    tmp_path = BRIEFINGS_DIR / f"{slot}.{tag}.tmp"
     audio_source = ""
 
-    # 1. Try direct Muse original voice via message_id
-    if message_id and vcfg.get("provider", "none") == "muse":
-        res = _call_bridge_http("/internal/tts_message", {"message_id": message_id}, timeout=40.0)
-        if res and res.get("ok") and res.get("audio_b64"):
-            try:
-                raw = base64.b64decode(res["audio_b64"])
-                if raw and _write_mp3_atomic(out_path, raw):
-                    audio_source = "muse_tts"
-            except Exception:
-                pass
-
-    # 2. Fallback: ask Muse voice-modality side chat to read briefing aloud in its own voice
-    if not audio_source and vcfg.get("provider", "none") == "muse":
-        prompt = f"请直接用自然口语把下面这篇简报念给我听，不要额外寒暄或补充：\n{text[:1500]}"
-        res = _call_bridge_http(
-            "/internal/ask_voice",
-            {
-                "text": prompt,
-                "session_id": sid,
-                "output_modality": "voice",
-                "device": "mcu-wearable",
-                "want_audio": True,
-                "wait_s": 50.0,
-            },
-            timeout=65.0,
-        )
-        if res and res.get("ok") and res.get("audio_b64"):
-            try:
-                raw = base64.b64decode(res["audio_b64"])
-                if raw and _write_mp3_atomic(out_path, raw):
-                    audio_source = "muse_tts"
-            except Exception:
-                pass
-
-    # 3. Final fallback: local edge-tts
-    if not audio_source:
-        tts_text = _strip_for_tts(text, 1200)
-        if tts_text and _synthesize_mp3(
-            tts_text,
-            str(vcfg.get("tts_voice", "zh-CN-XiaoxiaoNeural")),
-            str(vcfg.get("tts_rate", "+6%")),
-            out_path,
-        ):
-            audio_source = "edge_tts"
-
-    if audio_source:
+    def _still_current() -> bool:
+        if expected_saved_at <= 0:
+            return True
         with _briefing_lock:
-            data = _load_briefings()
-            if slot in data:
-                data[slot]["audio_source"] = audio_source
-                data[slot]["audio_ready"] = True
-                data[slot]["audio_updated_at"] = int(time.time())
-                _save_briefings(data)
-        log.info("Briefing audio cached: slot=%s source=%s", slot, audio_source)
+            cur = _load_briefings().get(slot)
+            return isinstance(cur, dict) and int(cur.get("saved_at") or 0) == expected_saved_at
+
+    def _write_tmp(raw: bytes) -> bool:
+        try:
+            with tmp_path.open("wb") as fh:
+                fh.write(raw)
+                fh.flush()
+                os.fsync(fh.fileno())
+            return True
+        except Exception as exc:
+            log.warning("Failed to write temp briefing MP3 %s: %s", tmp_path.name, exc)
+            tmp_path.unlink(missing_ok=True)
+            return False
+
+    try:
+        # 1. Try direct Muse original voice via message_id
+        if message_id and vcfg.get("provider", "none") == "muse":
+            res = _call_bridge_http("/internal/tts_message", {"message_id": message_id}, timeout=40.0)
+            if res and res.get("ok") and res.get("audio_b64"):
+                try:
+                    raw = base64.b64decode(res["audio_b64"])
+                    if raw and _write_tmp(raw):
+                        audio_source = "muse_tts"
+                except Exception:
+                    pass
+
+        if not _still_current():
+            log.info("Discarding stale briefing audio cache: slot=%s saved_at=%s", slot, expected_saved_at)
+            return
+
+        # 2. Fallback: ask Muse voice-modality side chat to read briefing aloud in its own voice
+        if not audio_source and vcfg.get("provider", "none") == "muse":
+            prompt = f"请直接用自然口语把下面这篇简报念给我听，不要额外寒暄或补充：\n{text[:1500]}"
+            res = _call_bridge_http(
+                "/internal/ask_voice",
+                {
+                    "text": prompt,
+                    "session_id": sid,
+                    "output_modality": "voice",
+                    "device": "mcu-wearable",
+                    "want_audio": True,
+                    "wait_s": 50.0,
+                },
+                timeout=65.0,
+            )
+            if res and res.get("ok") and res.get("audio_b64"):
+                try:
+                    raw = base64.b64decode(res["audio_b64"])
+                    if raw and _write_tmp(raw):
+                        audio_source = "muse_tts"
+                except Exception:
+                    pass
+
+        if not _still_current():
+            log.info("Discarding stale briefing audio cache: slot=%s saved_at=%s", slot, expected_saved_at)
+            return
+
+        # 3. Final fallback: local edge-tts
+        if not audio_source:
+            tts_text = _strip_for_tts(text, 1200)
+            if tts_text and _synthesize_mp3(
+                tts_text,
+                str(vcfg.get("tts_voice", "zh-CN-XiaoxiaoNeural")),
+                str(vcfg.get("tts_rate", "+6%")),
+                tmp_path,
+            ):
+                audio_source = "edge_tts"
+
+        if audio_source and tmp_path.exists():
+            with _briefing_lock:
+                data = _load_briefings()
+                cur = data.get(slot)
+                if expected_saved_at > 0 and (not isinstance(cur, dict) or int(cur.get("saved_at") or 0) != expected_saved_at):
+                    log.info("Discarding stale briefing audio commit: slot=%s saved_at=%s", slot, expected_saved_at)
+                    return
+                tmp_path.replace(out_path)
+                if isinstance(cur, dict):
+                    cur["audio_source"] = audio_source
+                    cur["audio_ready"] = True
+                    cur["audio_updated_at"] = int(time.time())
+                    _save_briefings(data)
+            log.info("Briefing audio cached: slot=%s source=%s", slot, audio_source)
+    finally:
+        tmp_path.unlink(missing_ok=True)
 
 
 def _save_briefing_entry(
@@ -734,13 +782,15 @@ def _save_briefing_entry(
     }
     with _briefing_lock:
         data = _load_briefings()
+        # Ensure stale audio from a previous briefing can never play for this new entry
+        (BRIEFINGS_DIR / f"{s}.mp3").unlink(missing_ok=True)
         data[s] = entry
         _save_briefings(data)
     with _cfg_lock:
         sid = str(_config["voice"].get("thread_id") or _state["session_id"]).strip()
     threading.Thread(
         target=_cache_briefing_audio_worker,
-        args=(s, clean_text, entry["message_id"], sid),
+        args=(s, clean_text, entry["message_id"], sid, now_ts),
         daemon=True,
         name=f"briefing-tts-{s}",
     ).start()
@@ -802,6 +852,7 @@ def _play_briefing_slot(slot: str = "latest") -> dict[str, Any]:
             _state["muse_state"] = "done"
             _state["audio_source"] = ""
             _state["auto_return_at"] = time.time() + 60
+    _record_history("briefing", title, text, 0.0, True)
     return {
         "ok": True,
         "played_on_speaker": True,
@@ -1433,6 +1484,14 @@ def get_history() -> JSONResponse:
         return JSONResponse({"items": list(reversed(_history))})
 
 
+def _security_status() -> dict[str, bool]:
+    return {
+        "gadget_token_enabled": bool(_load_gadget_token()),
+        "musegadget_restricted": Path("/etc/systemd/system/musegadget.service.d/10-lx04-restrict.conf").is_file(),
+        "voice_ws_token_enabled": bool(_OPTIONAL_API_TOKEN),
+    }
+
+
 @app.get("/api/dashboard")
 def dashboard(client: str | None = None) -> JSONResponse:
     now = dt.datetime.now()
@@ -1477,6 +1536,7 @@ def dashboard(client: str | None = None) -> JSONResponse:
         "active_layout": active_layout,
         "auth_warning": auth_warning,
         "voice_token_enabled": bool(_OPTIONAL_API_TOKEN),
+        "security": _security_status(),
         "theme": {
             "mode": cfg["theme"]["mode"],
             "effective": eff_theme,
@@ -1709,7 +1769,7 @@ async def voice_event(request: Request) -> JSONResponse:
                 _record_history(save_entry[0], "Hey Muse 语音对话", full, save_entry[1], True)
     elif ev == "flushed":
         with _state_lock:
-            if _state["muse_state"] == "speaking":
+            if _state["muse_state"] == "speaking" and _state.get("audio_source") == "realtime":
                 _state["muse_state"] = "listening"
                 _state["state_updated_at"] = int(time.time())
     elif ev == "call_ended":
@@ -1717,7 +1777,10 @@ async def voice_event(request: Request) -> JSONResponse:
         with _state_lock:
             _state["busy"] = False
             _state["state_updated_at"] = int(time.time())
-            if had_reply and _state["reply"]:
+            # Do NOT clobber a briefing or TTS playback that already took over from this VoiceCall.
+            if _state.get("audio_source") in ("muse_tts", "edge_tts") and _state["muse_state"] == "speaking":
+                pass
+            elif had_reply and _state["reply"]:
                 _state["muse_state"] = "done"
                 _state["auto_return_at"] = time.time() + auto_sec
             else:
@@ -1760,23 +1823,48 @@ def voice_replay() -> JSONResponse:
     with _state_lock:
         url = str(_state.get("audio_url") or "")
         clean_url = url.split("?", 1)[0]
+        target: Path | None = None
         if clean_url.startswith("/api/audio/"):
             fname = Path(clean_url.rsplit("/", 1)[-1]).name
             target = TTS_CACHE_DIR / fname
         elif clean_url.startswith("/api/briefing/audio/"):
             slot = Path(clean_url.rsplit("/", 1)[-1]).name
-            if slot not in BRIEFING_SLOTS:
-                return JSONResponse({"ok": False, "error": "no_audio"}, status_code=404)
-            target = BRIEFINGS_DIR / f"{slot}.mp3"
-        else:
-            return JSONResponse({"ok": False, "error": "no_audio"}, status_code=404)
-        if not target.exists():
-            return JSONResponse({"ok": False, "error": "audio_expired"}, status_code=404)
+            if slot in BRIEFING_SLOTS:
+                target = BRIEFINGS_DIR / f"{slot}.mp3"
+        if target is not None and target.exists():
+            _state["audio_seq"] += 1
+            _state["muse_state"] = "speaking"
+            _state["auto_return_at"] = time.time() + 90
+            _state["state_updated_at"] = int(time.time())
+            return JSONResponse({"ok": True, "synthesized": False})
+        reply_text = str(_state.get("reply") or "").strip()
+
+    if not reply_text:
+        return JSONResponse({"ok": False, "error": "no_audio"}, status_code=404)
+
+    with _cfg_lock:
+        vcfg = dict(_config["voice"])
+        max_chars = int(vcfg.get("max_tts_chars", 320))
+        tts_voice = str(vcfg.get("tts_voice") or "zh-CN-XiaoxiaoNeural")
+        tts_rate = str(vcfg.get("tts_rate") or "+6%")
+    tts_text = _strip_for_tts(reply_text, max(60, min(1200, max_chars)))
+    if not tts_text:
+        return JSONResponse({"ok": False, "error": "no_audio"}, status_code=404)
+
+    out_name = f"reply_{int(time.time() * 1000)}.mp3"
+    out_path = TTS_CACHE_DIR / out_name
+    if not _synthesize_mp3(tts_text, tts_voice, tts_rate, out_path):
+        return JSONResponse({"ok": False, "error": "tts_failed"}, status_code=503)
+    _prune_tts_cache()
+    with _state_lock:
+        _state["audio_url"] = f"/api/audio/{out_name}"
+        _state["audio_source"] = "edge_tts"
+        _state["audio_notify_end"] = True
         _state["audio_seq"] += 1
         _state["muse_state"] = "speaking"
         _state["auto_return_at"] = time.time() + 90
         _state["state_updated_at"] = int(time.time())
-    return JSONResponse({"ok": True})
+    return JSONResponse({"ok": True, "synthesized": True})
 
 
 @app.get("/api/briefings")
@@ -1824,6 +1912,18 @@ async def play_briefing(request: Request) -> JSONResponse:
     slot = str((body or {}).get("slot") or "latest")
     res = _play_briefing_slot(slot)
     return JSONResponse(res, status_code=200 if res.get("ok") else 404)
+
+
+@app.delete("/api/briefing/{slot}")
+def delete_briefing(slot: str) -> JSONResponse:
+    if slot not in BRIEFING_SLOTS:
+        raise HTTPException(status_code=404, detail="invalid slot")
+    with _briefing_lock:
+        data = _load_briefings()
+        removed = data.pop(slot, None)
+        _save_briefings(data)
+        (BRIEFINGS_DIR / f"{slot}.mp3").unlink(missing_ok=True)
+    return JSONResponse({"ok": True, "deleted": slot, "existed": removed is not None})
 
 
 _GADGET_TOKEN_FILE = Path(

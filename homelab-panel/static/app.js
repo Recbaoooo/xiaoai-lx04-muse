@@ -28,7 +28,13 @@
   var lastCmdSeq = -1;
   var voiceReadingLocked = false;
   var voiceUserScrolled = false;
+  var voiceTouchScrolling = false;
+  var voiceTouchScrollTimer = null;
   var voiceLastReplyText = "";
+  var replayInFlight = false;
+  var replayStatusTimer = null;
+  var lastGlobalTouchEndTs = 0;
+  var suppressTapUntilTs = 0;
   var voiceFontSizes = [18, 20, 23];
   var voiceFontLabels = ["字号 小", "字号 A", "字号 大"];
   var voiceFontIdx = 1;
@@ -141,18 +147,22 @@
     xhr.send(body ? JSON.stringify(body) : null);
   }
 
-  function bindFastTap(node, handler) {
-    if (!node) return;
+  function bindFastTap(node, handler, opts) {
+    if (!node || node._lx04TapBound) return;
+    node._lx04TapBound = true;
+    var cooldownMs = (opts && opts.cooldownMs) ? opts.cooldownMs : 280;
+    var pad = (opts && opts.pad !== undefined) ? opts.pad : 14;
+    var touchActive = false;
+    var touchId = null;
     var startX = 0;
     var startY = 0;
-    var moved = false;
-    var lastTouchTs = 0;
-    var baseCls = "";
+    var canceled = false;
+    var lastFireTs = 0;
+
     function setPressed(on) {
       var cls = node.className || "";
       if (on) {
         if (cls.indexOf("is-pressed") === -1) {
-          baseCls = cls;
           node.className = cls + " is-pressed";
         }
       } else {
@@ -161,39 +171,94 @@
         }
       }
     }
+
+    function isInsidePadded(x, y) {
+      if (!node.getBoundingClientRect) return true;
+      var r = node.getBoundingClientRect();
+      return x >= (r.left - pad) && x <= (r.right + pad) && y >= (r.top - pad) && y <= (r.bottom + pad);
+    }
+
+    function findTouch(list, id) {
+      if (!list) return null;
+      var i;
+      for (i = 0; i < list.length; i++) {
+        if (list[i].identifier === id) return list[i];
+      }
+      return null;
+    }
+
+    function fireNow() {
+      var now = Date.now();
+      if (now < suppressTapUntilTs) return;
+      if ((now - lastFireTs) < cooldownMs) return;
+      lastFireTs = now;
+      handler.call(node);
+    }
+
     node.addEventListener("touchstart", function (e) {
-      if (e.touches && e.touches.length === 1) {
-        startX = e.touches[0].clientX;
-        startY = e.touches[0].clientY;
-        moved = false;
-        setPressed(true);
+      if (!e.touches || e.touches.length !== 1) {
+        touchActive = false;
+        touchId = null;
+        canceled = true;
+        setPressed(false);
+        return;
       }
+      if (Date.now() < suppressTapUntilTs) {
+        touchActive = false;
+        touchId = null;
+        canceled = true;
+        return;
+      }
+      var t = e.touches[0];
+      touchId = t.identifier;
+      startX = t.clientX;
+      startY = t.clientY;
+      touchActive = true;
+      canceled = false;
+      setPressed(true);
     }, false);
+
     node.addEventListener("touchmove", function (e) {
-      if (e.touches && e.touches.length === 1) {
-        var dx = Math.abs(e.touches[0].clientX - startX);
-        var dy = Math.abs(e.touches[0].clientY - startY);
-        if (dx > 28 || dy > 28) {
-          moved = true;
-          setPressed(false);
-        }
+      if (!touchActive) return;
+      var t = findTouch(e.touches, touchId);
+      if (!t) return;
+      var dx = Math.abs(t.clientX - startX);
+      var dy = Math.abs(t.clientY - startY);
+      if (dx > 48 || dy > 48 || !isInsidePadded(t.clientX, t.clientY)) {
+        canceled = true;
+        setPressed(false);
       }
     }, false);
+
     node.addEventListener("touchend", function (e) {
+      if (!touchActive) return;
+      var t = findTouch(e.changedTouches, touchId);
+      if (!t) return;
+      touchActive = false;
+      touchId = null;
       setPressed(false);
-      if (!moved) {
-        lastTouchTs = Date.now();
+      lastGlobalTouchEndTs = Date.now();
+      if (!canceled && isInsidePadded(t.clientX, t.clientY)) {
         if (e.preventDefault) e.preventDefault();
-        handler.call(node);
+        if (e.stopPropagation) e.stopPropagation();
+        fireNow();
       }
     }, false);
+
     node.addEventListener("touchcancel", function () {
+      touchActive = false;
+      touchId = null;
+      canceled = true;
       setPressed(false);
     }, false);
-    node.onclick = function () {
-      if ((Date.now() - lastTouchTs) > 450) {
-        handler.call(node);
+
+    node.onclick = function (e) {
+      var now = Date.now();
+      if ((now - lastGlobalTouchEndTs) < 550 || now < suppressTapUntilTs) {
+        return;
       }
+      if (e && e.stopPropagation) e.stopPropagation();
+      fireNow();
     };
   }
 
@@ -243,6 +308,8 @@
   function handleBarAction(id) {
     if (id === "ask") {
       if (currentView === "voice") {
+        setVoiceLocked(false);
+        voiceUserScrolled = false;
         if (currentMascotState === "speaking" || currentMascotState === "thinking" || currentMascotState === "listening") {
           xhrJson("POST", "/api/audio/stop", {}, poll);
         }
@@ -261,10 +328,20 @@
     } else if (id === "details") {
       setView(currentView === "details" ? "main" : "details");
     } else if (id === "voice_live") {
+      voiceUserScrolled = false;
+      setVoiceLocked(false);
+      setView("voice");
       setText(el("voice-prompt"), "“手动实时语音对话”");
       setText(el("voice-head-title"), currentMascotName + "正在聆听…");
-      setText(el("voice-reply"), "请说话，我在认真听。");
-      xhrJson("POST", "/api/voice/trigger", {}, function () { poll(); });
+      setVoiceReplyIfChanged("请说话，我在认真听。", false);
+      xhrJson("POST", "/api/voice/trigger", {}, function (err, res) {
+        if (err || !res || !res.ok) {
+          setText(el("voice-head-title"), currentMascotName + "暂不可用");
+          setVoiceReplyIfChanged("语音桥暂未在线，请稍后再试。", false);
+          return;
+        }
+        poll();
+      });
     } else if (id === "settings") {
       openSettings();
     } else if (id === "clock") {
@@ -273,7 +350,17 @@
       voiceUserScrolled = false;
       setVoiceLocked(false);
       setView("voice");
-      xhrJson("POST", "/api/briefing/play", { slot: "latest" }, function () { poll(); });
+      setText(el("voice-head-title"), "正在加载简报…");
+      setText(el("voice-prompt"), "“晨报 / 晚报点播”");
+      setVoiceReplyIfChanged("正在读取已缓存简报…", false);
+      xhrJson("POST", "/api/briefing/play", { slot: "latest" }, function (err, res) {
+        if (err || !res || !res.ok) {
+          setText(el("voice-head-title"), "暂无已缓存简报");
+          setVoiceReplyIfChanged("还没有收到晨报或晚报推送。\n\n请先让 Muse 调用 lx04.briefing 缓存简报，或在管理后台手动测试写入。", false);
+          return;
+        }
+        poll();
+      });
     }
   }
 
@@ -308,6 +395,9 @@
   }
 
   function setView(view) {
+    if (view !== currentView) {
+      suppressTapUntilTs = Date.now() + 340;
+    }
     currentView = view;
     applyBodyClasses();
     renderBottomBar();
@@ -1310,9 +1400,29 @@
   // Voice overlay buttons & touch scroll auto-lock
   var voiceReplyNode = el("voice-reply");
   if (voiceReplyNode) {
+    voiceReplyNode.addEventListener("touchstart", function () {
+      voiceTouchScrolling = true;
+      if (voiceTouchScrollTimer) {
+        clearTimeout(voiceTouchScrollTimer);
+        voiceTouchScrollTimer = null;
+      }
+    }, false);
+    voiceReplyNode.addEventListener("touchend", function () {
+      if (voiceTouchScrollTimer) clearTimeout(voiceTouchScrollTimer);
+      voiceTouchScrollTimer = setTimeout(function () {
+        voiceTouchScrolling = false;
+        voiceTouchScrollTimer = null;
+      }, 350);
+    }, false);
+    voiceReplyNode.addEventListener("touchcancel", function () {
+      voiceTouchScrolling = false;
+      if (voiceTouchScrollTimer) {
+        clearTimeout(voiceTouchScrollTimer);
+        voiceTouchScrollTimer = null;
+      }
+    }, false);
     voiceReplyNode.addEventListener("scroll", function () {
-      var atBottom = (voiceReplyNode.scrollHeight - voiceReplyNode.clientHeight - voiceReplyNode.scrollTop) <= 10;
-      if (voiceReplyNode.scrollTop > 12 && !atBottom) {
+      if (voiceTouchScrolling && voiceReplyNode.scrollTop > 12) {
         voiceUserScrolled = true;
         if (!voiceReadingLocked) {
           setVoiceLocked(true);
@@ -1377,8 +1487,27 @@
   var replayBtn = el("btn-voice-replay");
   if (replayBtn) {
     bindFastTap(replayBtn, function () {
-      xhrJson("POST", "/api/voice/replay", {}, function () { poll(); });
-    });
+      if (replayInFlight) return;
+      replayInFlight = true;
+      if (replayStatusTimer) {
+        clearTimeout(replayStatusTimer);
+        replayStatusTimer = null;
+      }
+      setText(replayBtn, "合成中…");
+      xhrJson("POST", "/api/voice/replay", {}, function (err, res) {
+        replayInFlight = false;
+        if (err || !res || !res.ok) {
+          setText(replayBtn, "无可重播");
+          replayStatusTimer = setTimeout(function () {
+            setText(replayBtn, "↻ 重播");
+            replayStatusTimer = null;
+          }, 1500);
+          return;
+        }
+        setText(replayBtn, "↻ 重播");
+        poll();
+      });
+    }, { cooldownMs: 400 });
   }
 
   function fitViewport() {

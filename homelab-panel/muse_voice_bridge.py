@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import ctypes
+import hmac
 import json
 import logging
 import math
@@ -34,6 +35,7 @@ import urllib.request
 import uuid
 from array import array
 from collections import deque
+from pathlib import Path
 from typing import Any
 
 from musegadget import __version__, config, identity, muse_api, server_hosts, tls
@@ -60,6 +62,23 @@ INTERNAL_HTTP_HOST = "127.0.0.1"
 INTERNAL_HTTP_PORT = 18091
 MAX_INTERNAL_BODY_BYTES = 256 * 1024
 MAX_TTS_MP3_BYTES = 10 * 1024 * 1024
+_INTERNAL_TOKEN_FILE = Path(
+    os.environ.get("LX04_GADGET_TOKEN_FILE", "/etc/musegadget/lx04-gadget.token")
+)
+
+
+def _load_internal_token() -> str:
+    env_tok = os.environ.get("LX04_GADGET_TOKEN", "").strip()
+    if env_tok:
+        return env_tok
+    try:
+        if _INTERNAL_TOKEN_FILE.is_file():
+            return _INTERNAL_TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    return ""
+
+
 PANEL_API = "http://127.0.0.1:8088"
 APP_ID = "hatch-web"
 DEFAULT_THREAD_ID = os.environ.get("MUSE_DEFAULT_THREAD_ID", "").strip()
@@ -198,14 +217,6 @@ class Pcm16To24:
 
     def __init__(self) -> None:
         self._buf: list[int] = [0]
-
-    @property
-    def noise_floor(self) -> float:
-        return self._noise_floor
-
-    @property
-    def last_gain(self) -> float:
-        return self._agc_gain
 
     def reset(self) -> None:
         self._buf = [0]
@@ -1177,17 +1188,23 @@ class BridgeServer:
                 await _send_json(400, "Bad Request", {"ok": False, "error": "bad_request"})
                 return
             method, path = parts[0].upper(), parts[1].split("?", 1)[0]
+            headers: dict[str, str] = {}
             content_len = 0
             while True:
                 hline = await asyncio.wait_for(reader.readline(), timeout=5.0)
                 if not hline or hline in (b"\r\n", b"\n"):
                     break
-                s = hline.decode("latin-1", errors="ignore")
-                if s.lower().startswith("content-length:"):
-                    try:
-                        content_len = int(s.split(":", 1)[1].strip())
-                    except ValueError:
-                        content_len = 0
+                s = hline.decode("latin-1", errors="ignore").strip()
+                if ":" in s:
+                    k, v = s.split(":", 1)
+                    kl = k.strip().lower()
+                    vl = v.strip()
+                    headers[kl] = vl
+                    if kl == "content-length":
+                        try:
+                            content_len = int(vl)
+                        except ValueError:
+                            content_len = 0
             if content_len < 0 or content_len > MAX_INTERNAL_BODY_BYTES:
                 await _send_json(413, "Payload Too Large", {"ok": False, "error": "body_too_large"})
                 return
@@ -1198,6 +1215,12 @@ class BridgeServer:
             if method != "POST":
                 await _send_json(404, "Not Found", {"ok": False, "error": "not_found"})
                 return
+            expected = _load_internal_token()
+            if expected:
+                provided = headers.get("x-lx04-gadget-token", "")
+                if not hmac.compare_digest(provided, expected):
+                    await _send_json(403, "Forbidden", {"ok": False, "error": "invalid_token"})
+                    return
             try:
                 payload = json.loads(body.decode("utf-8")) if body else {}
             except Exception:

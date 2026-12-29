@@ -8,6 +8,12 @@
 LOG="/data/local/tmp/lx04_services.log"
 echo "[$(date)] 99z_lx04_services.sh starting" >> "$LOG"
 
+# Skip if unified Systemless Magisk module lx04_muse_os is installed and enabled
+if [ -d /data/adb/modules/lx04_muse_os ] && [ ! -f /data/adb/modules/lx04_muse_os/disable ]; then
+    echo "[$(date)] lx04_muse_os Magisk module active; skipping duplicate 99z_lx04_services.sh" >> "$LOG"
+    exit 0
+fi
+
 i=0
 while [ $i -lt 30 ]; do
     [ "$(getprop sys.boot_completed)" = "1" ] && break

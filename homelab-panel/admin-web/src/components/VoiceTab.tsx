@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { GlassButton, GlassSegmented, GlassSlider, GlassSwitch } from '@zakisheriff/liquid-glass';
-import { Copy, MessageCircle, Mic, Play, Plus, PlusCircle, Square, Trash2, Volume2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Copy, MessageCircle, Mic, Play, Plus, PlusCircle, RefreshCw, ShieldCheck, Square, Trash2, Volume2 } from 'lucide-react';
 import { previewTts } from '../api';
-import { generateUuidV4, type DashboardData, type PanelConfig, type WakeSensitivity } from '../types';
+import { generateUuidV4, type BriefingItem, type BriefingSlot, type DashboardData, type PanelConfig, type WakeSensitivity } from '../types';
 
 interface VoiceTabProps {
   dashboard: DashboardData | null;
@@ -24,21 +24,44 @@ export function VoiceTab({ dashboard, config, onUpdateVoice, onToast }: VoiceTab
   const [newKwPinyin, setNewKwPinyin] = useState('');
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewPlaying, setPreviewPlaying] = useState(false);
-  const [briefings, setBriefings] = useState<Record<string, { title?: string; saved_at_str?: string; audio_ready?: boolean; audio_source?: string }>>({});
+  const [briefings, setBriefings] = useState<Record<string, BriefingItem>>({});
+  const [briefingsLoading, setBriefingsLoading] = useState(false);
+  const [expandedSlot, setExpandedSlot] = useState<string>('');
+  const [showManualBriefing, setShowManualBriefing] = useState(false);
+  const [manualSlot, setManualSlot] = useState<BriefingSlot>('morning');
+  const [manualTitle, setManualTitle] = useState('');
+  const [manualText, setManualText] = useState('');
+  const [manualSpeak, setManualSpeak] = useState(false);
+  const [manualSaving, setManualSaving] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  useEffect(() => {
+  const loadBriefings = useCallback(() => {
+    setBriefingsLoading(true);
     fetch('/api/briefings')
       .then((r) => r.json())
-      .then((d) => { if (d?.ok && d.items) setBriefings(d.items); })
-      .catch(() => {});
+      .then((d) => {
+        if (d?.ok && d.items) setBriefings(d.items);
+      })
+      .catch(() => {})
+      .finally(() => setBriefingsLoading(false));
+  }, []);
+
+  useEffect(() => {
+    loadBriefings();
     return () => {
       if (audioRef.current) {
         audioRef.current.pause();
         audioRef.current = null;
       }
     };
-  }, []);
+  }, [loadBriefings]);
+
+  useEffect(() => {
+    const anyPending = Object.values(briefings).some((item) => item && !item.audio_ready);
+    if (!anyPending) return;
+    const timer = window.setInterval(loadBriefings, 4000);
+    return () => window.clearInterval(timer);
+  }, [briefings, loadBriefings]);
 
   const stopPreview = () => {
     if (audioRef.current) {
@@ -533,7 +556,49 @@ export function VoiceTab({ dashboard, config, onUpdateVoice, onToast }: VoiceTab
         </section>
       </div>
 
-      {/* Cached Briefings Card */}
+      {/* Security Baseline Status (Feature C) */}
+      <section className="content-card">
+        <div className="card-head">
+          <div className="card-title-group">
+            <span className="card-icon">
+              <ShieldCheck size={16} />
+            </span>
+            <div>
+              <h2 className="card-title">安全收紧状态</h2>
+              <div className="card-sub">Muse SDK 受限模式与本机回环鉴权实时检测</div>
+            </div>
+          </div>
+        </div>
+        <div className="tile-grid-3">
+          {[
+            {
+              label: '受限命令模式',
+              ok: Boolean(dashboard?.security?.musegadget_restricted),
+              on: '已启用 · 仅 lx04.*',
+              off: '未检测到 drop-in',
+            },
+            {
+              label: '回环令牌保护',
+              ok: Boolean(dashboard?.security?.gadget_token_enabled),
+              on: '已启用 · 18091/gadget',
+              off: '未配置令牌',
+            },
+            {
+              label: '/ws/voice 令牌',
+              ok: Boolean(dashboard?.security?.voice_ws_token_enabled ?? dashboard?.voice_token_enabled),
+              on: '已启用 · 局域网鉴权',
+              off: '未启用（仅内网）',
+            },
+          ].map((item) => (
+            <div key={item.label} className="solid-tile" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+              <span className="control-label" style={{ fontSize: '13px' }}>{item.label}</span>
+              <span className={`pill ${item.ok ? 'pill-ok' : 'pill-warn'}`}>{item.ok ? item.on : item.off}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Cached Briefings Card (Feature B: Admin UI management for all 3 slots) */}
       <section className="content-card">
         <div className="card-head">
           <div className="card-title-group">
@@ -541,45 +606,200 @@ export function VoiceTab({ dashboard, config, onUpdateVoice, onToast }: VoiceTab
               <MessageCircle size={16} />
             </span>
             <div>
-              <h2 className="card-title">晨报 / 晚报缓存与按需点播</h2>
+              <h2 className="card-title">晨报 / 晚报 / 自定义简报缓存</h2>
               <div className="card-sub">Muse 调用 lx04.briefing 静默缓存，呼叫音箱「念一下今早的晨报」秒开播放（优先 Muse 原声）</div>
             </div>
           </div>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <GlassButton
+              variant="clear"
+              size="sm"
+              disabled={briefingsLoading}
+              onClick={loadBriefings}
+              icon={<RefreshCw size={13} />}
+            >
+              刷新
+            </GlassButton>
+            <GlassButton
+              variant="glass"
+              size="sm"
+              onClick={() => setShowManualBriefing((x) => !x)}
+              icon={showManualBriefing ? <ChevronUp size={13} /> : <Plus size={13} />}
+            >
+              {showManualBriefing ? '收起写入' : '手动写入 / 测试'}
+            </GlassButton>
+          </div>
         </div>
-        <div className="tile-grid-2">
-          {(['morning', 'evening'] as const).map((slot) => {
+
+        <div className="tile-grid-3">
+          {([
+            { slot: 'morning' as BriefingSlot, label: '晨报 (morning)' },
+            { slot: 'evening' as BriefingSlot, label: '晚报 (evening)' },
+            { slot: 'custom' as BriefingSlot, label: '自定义 (custom)' },
+          ]).map(({ slot, label }) => {
             const item = briefings[slot];
-            const label = slot === 'morning' ? '晨报 (morning)' : '晚报 (evening)';
+            const isExpanded = expandedSlot === slot;
             return (
-              <div key={slot} className="solid-tile" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
-                <div>
-                  <div className="control-label" style={{ fontSize: '13.5px' }}>{item?.title || label}</div>
-                  <div className="control-desc">
-                    {item ? `已缓存 · ${item.saved_at_str || '--'} · ${item.audio_source === 'muse_tts' ? 'Muse 原声' : item.audio_ready ? 'TTS 音频' : '合成中'}` : '尚未收到推送'}
+              <div key={slot} className="solid-tile" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="control-label" style={{ fontSize: '13.5px' }}>{item?.title || label}</div>
+                    <div className="control-desc">
+                      {item
+                        ? `已缓存 · ${item.saved_at_str || '--'} · ${item.audio_source === 'muse_tts' ? 'Muse 原声' : item.audio_ready ? 'TTS 音频' : '合成中…'}`
+                        : '尚未收到推送'}
+                    </div>
                   </div>
                 </div>
-                <GlassButton
-                  variant="glass"
-                  size="sm"
-                  disabled={!item}
-                  onClick={() => {
-                    fetch('/api/briefing/play', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ slot }),
-                    })
-                      .then((r) => r.json())
-                      .then((d) => onToast(d?.ok ? `已在音箱播报${label}` : '播报失败', Boolean(d?.ok)))
-                      .catch(() => onToast('请求失败', false));
-                  }}
-                  icon={<Play size={13} />}
-                >
-                  播报
-                </GlassButton>
+
+                {item && isExpanded && (
+                  <div
+                    style={{
+                      fontSize: '12.5px',
+                      lineHeight: 1.55,
+                      whiteSpace: 'pre-wrap',
+                      wordBreak: 'break-word',
+                      maxHeight: '140px',
+                      overflowY: 'auto',
+                      padding: '8px 10px',
+                      borderRadius: '10px',
+                      background: 'rgba(15, 23, 42, 0.08)',
+                    }}
+                  >
+                    {item.text || '（无正文）'}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  <GlassButton
+                    variant="glass"
+                    size="sm"
+                    disabled={!item}
+                    onClick={() => {
+                      fetch('/api/briefing/play', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ slot }),
+                      })
+                        .then((r) => r.json())
+                        .then((d) => onToast(d?.ok ? `已在音箱播报${label}` : '播报失败', Boolean(d?.ok)))
+                        .catch(() => onToast('请求失败', false));
+                    }}
+                    icon={<Play size={13} />}
+                  >
+                    播报
+                  </GlassButton>
+                  <GlassButton
+                    variant="clear"
+                    size="sm"
+                    disabled={!item}
+                    onClick={() => setExpandedSlot(isExpanded ? '' : slot)}
+                    icon={isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                  >
+                    {isExpanded ? '收起' : '全文'}
+                  </GlassButton>
+                  <GlassButton
+                    variant="clear"
+                    size="sm"
+                    disabled={!item}
+                    onClick={() => {
+                      fetch(`/api/briefing/${slot}`, { method: 'DELETE' })
+                        .then((r) => r.json())
+                        .then((d) => {
+                          if (d?.ok) {
+                            onToast(`已删除${label}`);
+                            if (expandedSlot === slot) setExpandedSlot('');
+                            loadBriefings();
+                          } else {
+                            onToast('删除失败', false);
+                          }
+                        })
+                        .catch(() => onToast('删除请求失败', false));
+                    }}
+                    icon={<Trash2 size={13} />}
+                  >
+                    删除
+                  </GlassButton>
+                </div>
               </div>
             );
           })}
         </div>
+
+        {showManualBriefing && (
+          <div className="solid-tile" style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <select
+                className="native-input"
+                style={{ width: '160px' }}
+                value={manualSlot}
+                onChange={(e) => setManualSlot(e.target.value as BriefingSlot)}
+                aria-label="简报槽位"
+              >
+                <option value="morning">morning 晨报</option>
+                <option value="evening">evening 晚报</option>
+                <option value="custom">custom 自定义</option>
+              </select>
+              <input
+                className="native-input"
+                style={{ flex: 1, minWidth: '180px' }}
+                placeholder="标题（如：今早晨报 / 推送测试）"
+                value={manualTitle}
+                onChange={(e) => setManualTitle(e.target.value)}
+              />
+            </div>
+            <textarea
+              className="native-textarea"
+              style={{ minHeight: '84px' }}
+              placeholder="输入简报正文（最多 4000 字）"
+              value={manualText}
+              onChange={(e) => setManualText(e.target.value)}
+            />
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <GlassSwitch
+                  checked={manualSpeak}
+                  onChange={setManualSpeak}
+                  aria-label="保存后立即在音箱播报"
+                />
+                <span className="control-desc">保存后立即在音箱播报</span>
+              </div>
+              <GlassButton
+                variant="glass"
+                size="sm"
+                disabled={manualSaving || !manualText.trim()}
+                onClick={() => {
+                  setManualSaving(true);
+                  fetch('/api/briefing/save', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      slot: manualSlot,
+                      title: manualTitle.trim(),
+                      text: manualText.trim(),
+                      speak: manualSpeak,
+                    }),
+                  })
+                    .then((r) => r.json())
+                    .then((d) => {
+                      if (d?.ok) {
+                        onToast(manualSpeak ? '已保存并在音箱播报' : '已静默缓存，后台正在准备音频');
+                        setManualText('');
+                        setManualTitle('');
+                        loadBriefings();
+                      } else {
+                        onToast(d?.error || '保存失败', false);
+                      }
+                    })
+                    .catch(() => onToast('保存请求失败', false))
+                    .finally(() => setManualSaving(false));
+                }}
+              >
+                {manualSaving ? '写入中…' : '保存简报'}
+              </GlassButton>
+            </div>
+          </div>
+        )}
       </section>
     </>
   );

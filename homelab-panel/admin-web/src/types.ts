@@ -174,6 +174,24 @@ export interface VoiceBridgeData {
   last_keyword: string;
 }
 
+export type BriefingSlot = 'morning' | 'evening' | 'custom';
+
+export interface BriefingItem {
+  slot?: BriefingSlot | string;
+  title?: string;
+  text?: string;
+  saved_at?: number;
+  saved_at_str?: string;
+  audio_ready?: boolean;
+  audio_source?: string;
+}
+
+export interface SecurityStatus {
+  gadget_token_enabled: boolean;
+  musegadget_restricted: boolean;
+  voice_ws_token_enabled: boolean;
+}
+
 export interface DashboardData {
   time: string;
   date: string;
@@ -185,6 +203,7 @@ export interface DashboardData {
   active_layout: LayoutPreset;
   auth_warning?: string;
   voice_token_enabled?: boolean;
+  security?: SecurityStatus;
   theme: {
     mode: ThemeMode;
     effective: EffectiveTheme;

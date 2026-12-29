@@ -25,12 +25,12 @@
 - **完整闭环**：内置从零开始的 **BROM 原厂备份 → Magisk v27 离线修补 → 免弹窗 Root ADB → 无侵入精简防 OTA** 分步工具箱（`unlock-adb/`）。
 - **零改代码个性化**：Apple Liquid Glass 风格 `/admin` 控制台支持：
   - **12×6 自由网格布局编辑器**（11 种小组件、自由拖拽缩放、多主题切换、自定义背景上传、任意放置快捷按钮栏）；
-  - **助手昵称、形象与状态动画自定义**（内置「极光灵球」与「桌面小机器人」开源预设，支持上传自己的头像与可选 MP4 状态视频）；
-  - **自定义中英文唤醒词**与天气城市/坐标；
-  - **可选软路由 SSH 遥测与自定义 systemd 服务监控**（没有 OpenWrt 也能零报错使用）。
-- **纯面板 / Muse 实时语音双模式**：没有 Meta Muse 账号也能直接跑时钟 + 天气 + Homelab 监控 + 米家入口；配置 Muse 后即可开启双语本地唤醒（`sherpa-onnx`）与低延迟实时语音对话。
-- **免编译通用 APK**：通用壳 `lx04-panel.apk` 支持运行时配置服务器地址（界面直接输入或一条 ADB 命令注入），悬浮返回球自动同步自定义头像。
-- **专为老 WebView 优化**：前端采用严格 ES5，原生适配 LX04 Chrome 61 `800×480` 触控屏（零缩放偏移、防误触漂移）。
+  - **助手昵称、形象与昼夜状态动画自定义**（内置「极光灵球」与「桌面小机器人」开源预设，支持上传日间/夜间头像与可选 MP4 状态视频，深色主题自动切换）；
+  - **自定义中英文唤醒词**、天气城市/坐标，以及 **晨报/晚报/自定义简报缓存管理**（静默预缓存 + 呼叫按需点播，支持展开全文、手动测试与删除）；
+  - **可选软路由 SSH 遥测、自定义 systemd 服务监控与安全收紧状态灯**（没有 OpenWrt 也能零报错使用）。
+- **纯面板 / Muse 实时语音双模式**：没有 Meta Muse 账号也能直接跑时钟 + 天气 + Homelab 监控 + 米家入口；配置 Muse 后即可开启双语本地唤醒（`sherpa-onnx`）、低延迟实时语音对话、**Muse 原声 `stream_tts`**、可滑动长文本语音页（支持打断、字号切换与重播）及受限命令模式（`musegadget-restricted.py` 禁用默认 Shell/文件命令，仅开放 `lx04.*`）。
+- **免编译通用 APK + Systemless Magisk 模块**：通用壳 `lx04-panel.apk` 支持运行时配置服务器地址与 `DUMP` 权限 `AdminCommandReceiver`，悬浮返回球自动同步自定义头像；另提供 `scripts/build-magisk-module.sh` 一键打包一体化 Systemless 模块（`/system/app/LX04Panel` + 精简屏蔽）。
+- **专为老 WebView 优化**：前端采用严格 ES5，原生适配 LX04 Chrome 61 `800×480` 触控屏（防连击、防穿透、防漂移触摸逻辑 + 滑动自动锁定阅读）。
 
 ---
 
@@ -39,10 +39,12 @@
 ```text
 xiaoai-lx04-muse/
 ├── unlock-adb/        # 前期解锁拿 Root ADB 工具箱（BROM 备份/修补/刷入/回滚/Magisk 精简）
-├── homelab-panel/     # FastAPI 后端 + ES5 音箱前端 + React Liquid Glass 管理台（含预构建 static/admin）
-├── lx04-shell/        # 音箱端轻量 APK 壳（支持免编译运行时改服务器地址 + build.sh）
+├── homelab-panel/     # FastAPI 后端 + ES5 音箱前端 + React Liquid Glass 管理台 + muse-commands/
+├── lx04-shell/        # 音箱端轻量 APK 壳（含 DUMP 权限 AdminCommandReceiver + build.sh）
+├── magisk-module/     # 一体化 Systemless Magisk 模块（LX04Panel + 10 个预装屏蔽）
 ├── device-scripts/    # 音箱端开机守护、精简恢复与智能 Wi-Fi ADB 脚本
-├── scripts/           # 服务端一键安装、KWS 模型下载、音箱一键部署脚本
+├── scripts/           # 服务端安装、模型下载、音箱部署与 Magisk 模块打包脚本
+├── tests/             # 契约/隐私检查、fake_adb 部署脚本测试与 v0.2.0 回归测试
 ├── docs/              # 分阶段详细图文教程、预览图与故障排查
 ├── Dockerfile         # 纯面板模式 Docker 镜像（轻量依赖，不含 sherpa-onnx）
 ├── docker-compose.yml # 30 秒拉起纯信息面板

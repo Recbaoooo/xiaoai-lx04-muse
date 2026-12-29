@@ -127,9 +127,11 @@ sudo systemctl restart musegadget.service
    ProtectControlGroups=yes
    RestrictSUIDSGID=yes
    LockPersonality=yes
+   SupplementaryGroups=<muse-group>
    CapabilityBoundingSet=
    AmbientCapabilities=
    ```
+   *(补充 `SupplementaryGroups=<muse-group>` 可在保持零 Linux Capabilities 的前提下，让语音桥以组权限只读 `/etc/musegadget/lx04-gadget.token`。)*
 
 4. **收紧账户与本地数据目录**：
    ```bash

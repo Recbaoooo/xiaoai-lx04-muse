@@ -24,6 +24,12 @@ for d in $BLOAT_DIRS; do
   touch "$MODPATH/$d/.replace"
 done
 
+# Disable legacy standalone debloat module so it does not overlap with lx04_muse_os
+if [ -d /data/adb/modules/lx04_debloat ]; then
+  touch /data/adb/modules/lx04_debloat/disable
+  ui_print "- Disabled legacy lx04_debloat module"
+fi
+
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm "$MODPATH/service.sh" 0 0 0755
-ui_print "- Masked bloatware dirs and installed LX04Panel as priv-app"
+ui_print "- Masked bloatware dirs and installed LX04Panel as system app"

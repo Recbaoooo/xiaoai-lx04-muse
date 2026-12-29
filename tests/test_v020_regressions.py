@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Targeted regression tests for v0.2.0 fixes and security hardening."""
+
+from __future__ import annotations
+
+import ast
+import copy
+import importlib.util
+import pathlib
+import sys
+import tempfile
+import threading
+import time
+from unittest import mock
+
+from fastapi.testclient import TestClient
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "homelab-panel"))
+
+import server  # noqa: E402
+
+
+def _snapshot_globals():
+    return (
+        copy.deepcopy(server._state),
+        copy.deepcopy(server._config),
+        server.BRIEFINGS_DIR,
+        server.BRIEFINGS_FILE,
+        server.TTS_CACHE_DIR,
+        server._record_history,
+        server._send_vb_cmd,
+        server._synthesize_mp3,
+        server._load_gadget_token,
+    )
+
+
+def _restore_globals(snap):
+    st, cfg, bdir, bfile, tdir, rec_h, send_vb, synth, load_tok = snap
+    with server._state_lock:
+        server._state.clear()
+        server._state.update(st)
+    with server._cfg_lock:
+        server._config.clear()
+        server._config.update(cfg)
+    server.BRIEFINGS_DIR = bdir
+    server.BRIEFINGS_FILE = bfile
+    server.TTS_CACHE_DIR = tdir
+    server._record_history = rec_h
+    server._send_vb_cmd = send_vb
+    server._synthesize_mp3 = synth
+    server._load_gadget_token = load_tok
+
+
+def test_briefing_race_stale_mp3_and_delete(client: TestClient, tmp: pathlib.Path) -> None:
+    server.BRIEFINGS_DIR = tmp / "briefings"
+    server.BRIEFINGS_FILE = server.BRIEFINGS_DIR / "briefings.json"
+    server.TTS_CACHE_DIR = tmp / "tts"
+    server.BRIEFINGS_DIR.mkdir(parents=True, exist_ok=True)
+    server.TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+
+    # Disable network TTS inside background thread
+    def _fake_synth(text: str, voice: str, rate: str, out_path: pathlib.Path) -> bool:
+        out_path.write_bytes(b"ID3" + b"\x00" * 300)
+        return True
+
+    recorded: list[tuple] = []
+    server._synthesize_mp3 = _fake_synth
+    server._send_vb_cmd = lambda *a, **kw: True
+    server._record_history = lambda *a, **kw: recorded.append(a)
+
+    # Seed stale MP3 before saving new briefing
+    stale_mp3 = server.BRIEFINGS_DIR / "morning.mp3"
+    stale_mp3.write_bytes(b"OLD_AUDIO")
+    with mock.patch.object(threading.Thread, "start", lambda self: None):
+        res = server._save_briefing_entry("morning", "New Morning", "Today is sunny.", speak=False)
+    assert res["ok"] is True
+    assert not stale_mp3.exists(), "Stale morning.mp3 must be unlinked on save"
+
+    # Now play briefing -> enters speaking/edge_tts, records history
+    play = server._play_briefing_slot("morning")
+    assert play["ok"] is True
+    assert server._state["muse_state"] == "speaking"
+    assert server._state["audio_source"] == "edge_tts"
+    assert any(r[0] == "briefing" for r in recorded), "Briefing playback must record history"
+
+    # Late call_ended from the stopped VoiceCall must NOT kick speaker back to idle
+    r_ev = client.post("/api/voice/event", json={"event": "call_ended", "had_reply": False})
+    assert r_ev.status_code == 200
+    assert server._state["muse_state"] == "speaking", "Late call_ended clobbered briefing playback!"
+
+    # Late flushed must NOT switch edge_tts back to listening
+    r_fl = client.post("/api/voice/event", json={"event": "flushed"})
+    assert r_fl.status_code == 200
+    assert server._state["muse_state"] == "speaking", "Late flushed clobbered briefing playback!"
+
+    # DELETE /api/briefing/{slot} removes entry and MP3
+    r_del = client.delete("/api/briefing/morning")
+    assert r_del.status_code == 200 and r_del.json()["ok"] is True
+    assert not stale_mp3.exists()
+    r_list = client.get("/api/briefings")
+    assert "morning" not in r_list.json()["items"]
+    print("[OK] briefing race, stale MP3 unlink, history, and DELETE")
+
+
+def test_gadget_token_auth(client: TestClient) -> None:
+    server._load_gadget_token = lambda: "unit-test-secret-token"
+    assert client.post("/api/gadget/panel", json={"action": "status"}).status_code == 403
+    assert (
+        client.post(
+            "/api/gadget/panel",
+            json={"action": "status"},
+            headers={"X-LX04-Gadget-Token": "wrong-token"},
+        ).status_code
+        == 403
+    )
+    ok = client.post(
+        "/api/gadget/panel",
+        json={"action": "status"},
+        headers={"X-LX04-Gadget-Token": "unit-test-secret-token"},
+    )
+    assert ok.status_code == 200 and ok.json()["ok"] is True
+    print("[OK] /api/gadget/* token auth (403/403/200)")
+
+
+def test_replay_fallback_and_empty(client: TestClient, tmp: pathlib.Path) -> None:
+    server.TTS_CACHE_DIR = tmp / "tts_replay"
+    server.TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    with server._state_lock:
+        server._state["audio_url"] = ""
+        server._state["reply"] = ""
+    assert client.post("/api/voice/replay").status_code == 404
+
+    def _fake_synth(text: str, voice: str, rate: str, out_path: pathlib.Path) -> bool:
+        out_path.write_bytes(b"ID3" + b"\x00" * 300)
+        return True
+
+    server._synthesize_mp3 = _fake_synth
+    with server._state_lock:
+        server._state["audio_url"] = ""
+        server._state["reply"] = "这是实时通话后的回答文本。"
+    r = client.post("/api/voice/replay")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is True and body["synthesized"] is True
+    assert server._state["audio_source"] == "edge_tts"
+    assert server._state["audio_url"].startswith("/api/audio/reply_")
+    print("[OK] /api/voice/replay 404 empty & TTS fallback for realtime replies")
+
+
+def test_dashboard_security_status(client: TestClient) -> None:
+    r = client.get("/api/dashboard")
+    assert r.status_code == 200
+    sec = r.json().get("security")
+    assert isinstance(sec, dict)
+    for k in ("gadget_token_enabled", "musegadget_restricted", "voice_ws_token_enabled"):
+        assert k in sec and isinstance(sec[k], bool)
+    print("[OK] /api/dashboard security status object")
+
+
+def test_bridge_and_restricted_runner_ast() -> None:
+    # Ensure Pcm16To24 no longer contains dead noise_floor / last_gain properties
+    bridge_path = ROOT / "homelab-panel" / "muse_voice_bridge.py"
+    tree = ast.parse(bridge_path.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name == "Pcm16To24":
+            methods = {n.name for n in node.body if isinstance(n, ast.FunctionDef)}
+            assert "noise_floor" not in methods, "Dead noise_floor property still in Pcm16To24"
+            assert "last_gain" not in methods, "Dead last_gain property still in Pcm16To24"
+
+    # Syntax-check musegadget-restricted.py and verify it references COMMAND_SPECS allowlist
+    mr_path = ROOT / "homelab-panel" / "muse-commands" / "musegadget-restricted.py"
+    mr_src = mr_path.read_text(encoding="utf-8")
+    ast.parse(mr_src)
+    assert "command disabled by device policy" in mr_src
+    assert "RestrictedExecutor" in mr_src
+    print("[OK] Pcm16To24 cleanup & musegadget-restricted.py AST checks")
+
+
+def main() -> int:
+    snap = _snapshot_globals()
+    client = TestClient(server.app)
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = pathlib.Path(td)
+            test_briefing_race_stale_mp3_and_delete(client, tmp)
+            test_gadget_token_auth(client)
+            test_replay_fallback_and_empty(client, tmp)
+            test_dashboard_security_status(client)
+            test_bridge_and_restricted_runner_ast()
+    finally:
+        _restore_globals(snap)
+    print("ALL_V020_REGRESSIONS_PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

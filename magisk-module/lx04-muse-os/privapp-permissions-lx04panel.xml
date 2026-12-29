@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<permissions>
-    <privapp-permissions package="com.lx04.homelabpanel">
-        <permission name="android.permission.RECORD_AUDIO" />
-        <permission name="android.permission.SYSTEM_ALERT_WINDOW" />
-    </privapp-permissions>
-</permissions>
