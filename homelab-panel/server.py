@@ -53,7 +53,8 @@ TTS_CACHE_DIR = Path("/tmp/lx04_tts_cache")
 TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 MASCOT_PRESETS = ("orb", "bot", "custom")
-MASCOT_VIDEO_SLOTS = ("orb", "working", "done")
+MASCOT_VIDEO_SLOTS = ("orb", "working", "done", "orb_night", "working_night", "done_night")
+MASCOT_IMAGE_SLOTS = ("idle", "idle_night")
 _media_version = int(time.time())
 
 GRID_COLS = 12
@@ -429,6 +430,7 @@ def _mascot_media_status(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     if preset not in MASCOT_PRESETS:
         preset = "orb"
     has_custom_idle = (MASCOT_DIR / "idle.jpg").exists()
+    has_night_idle = (MASCOT_DIR / "idle_night.jpg").exists()
     if preset == "custom" and not has_custom_idle:
         preset = "orb"
     videos = {slot: (MASCOT_DIR / f"{slot}.mp4").exists() for slot in MASCOT_VIDEO_SLOTS}
@@ -436,8 +438,10 @@ def _mascot_media_status(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         "preset": preset,
         "name": str(m.get("name") or "Muse").strip() or "Muse",
         "has_custom_idle": has_custom_idle,
+        "has_night_idle": has_night_idle,
         "videos": videos,
         "idle_url": f"/media/mascot/idle?v={_media_version}",
+        "idle_night_url": f"/media/mascot/idle_night?v={_media_version}" if has_night_idle else f"/media/mascot/idle?v={_media_version}",
         "media_version": _media_version,
     }
 
@@ -543,7 +547,7 @@ _config = _load_config()
 _hist_lock = threading.Lock()
 _history = _load_history()
 
-app = FastAPI(title="XiaoAI LX04 Muse Panel", version="0.1.2")
+app = FastAPI(title="XiaoAI LX04 Muse Panel", version="0.2.0")
 collector = MetricsCollector(
     city=str(_config["weather"]["city"]),
     lat=float(_config["weather"]["lat"]),
@@ -2083,7 +2087,7 @@ async def upload_background(request: Request) -> JSONResponse:
     fmt = m.group(1).lower()
     raw_b64 = m.group(2).strip()
     try:
-        raw = await asyncio.to_thread(base64.b64decode, raw_b64, True)
+        raw = await asyncio.to_thread(base64.b64decode, raw_b64, validate=True)
     except Exception:
         return JSONResponse({"ok": False, "error": "invalid base64"}, status_code=400)
     if len(raw) == 0 or len(raw) > 2_500_000:
@@ -2204,16 +2208,16 @@ async def upload_mascot_asset(request: Request) -> JSONResponse:
         return JSONResponse({"ok": False, "error": "invalid json"}, status_code=400)
     slot = str((body or {}).get("slot") or "").strip()
     data_url = str((body or {}).get("data_url") or "")
-    if slot not in ("idle", "orb", "working", "done"):
+    if slot not in MASCOT_IMAGE_SLOTS and slot not in MASCOT_VIDEO_SLOTS:
         return JSONResponse({"ok": False, "error": "invalid slot"}, status_code=400)
 
-    if slot == "idle":
+    if slot in MASCOT_IMAGE_SLOTS:
         m = re.match(r"^data:image/(jpeg|jpg|png|webp);base64,(.+)$", data_url, flags=re.S)
         if not m:
             return JSONResponse({"ok": False, "error": "unsupported image format"}, status_code=400)
         fmt = m.group(1).lower()
         try:
-            raw = await asyncio.to_thread(base64.b64decode, m.group(2).strip(), True)
+            raw = await asyncio.to_thread(base64.b64decode, m.group(2).strip(), validate=True)
         except Exception:
             return JSONResponse({"ok": False, "error": "invalid base64"}, status_code=400)
         if len(raw) == 0 or len(raw) > 4_000_000:
@@ -2227,19 +2231,20 @@ async def upload_mascot_asset(request: Request) -> JSONResponse:
         else:
             if len(raw) < 12 or not (raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"):
                 return JSONResponse({"ok": False, "error": "invalid webp"}, status_code=400)
-        out_path = MASCOT_DIR / "idle.jpg"
+        out_path = MASCOT_DIR / f"{slot}.jpg"
         tmp = out_path.with_suffix(".tmp")
         await asyncio.to_thread(tmp.write_bytes, raw)
         await asyncio.to_thread(tmp.replace, out_path)
-        with _cfg_lock:
-            _config.setdefault("mascot", {})["preset"] = "custom"
-            _save_config(_config)
+        if slot == "idle":
+            with _cfg_lock:
+                _config.setdefault("mascot", {})["preset"] = "custom"
+                _save_config(_config)
     else:
         m = re.match(r"^data:video/mp4;base64,(.+)$", data_url, flags=re.S)
         if not m:
             return JSONResponse({"ok": False, "error": "only mp4 video supported"}, status_code=400)
         try:
-            raw = await asyncio.to_thread(base64.b64decode, m.group(1).strip(), True)
+            raw = await asyncio.to_thread(base64.b64decode, m.group(1).strip(), validate=True)
         except Exception:
             return JSONResponse({"ok": False, "error": "invalid base64"}, status_code=400)
         if len(raw) < 16 or len(raw) > 8_000_000:
@@ -2260,9 +2265,9 @@ async def upload_mascot_asset(request: Request) -> JSONResponse:
 @app.delete("/api/mascot/{slot}")
 def delete_mascot_asset(slot: str) -> JSONResponse:
     global _media_version
-    if slot not in ("idle", "orb", "working", "done"):
+    if slot not in MASCOT_IMAGE_SLOTS and slot not in MASCOT_VIDEO_SLOTS:
         raise HTTPException(status_code=400, detail="invalid slot")
-    target = MASCOT_DIR / ("idle.jpg" if slot == "idle" else f"{slot}.mp4")
+    target = MASCOT_DIR / (f"{slot}.jpg" if slot in MASCOT_IMAGE_SLOTS else f"{slot}.mp4")
     if target.exists():
         try:
             target.unlink()
@@ -2288,6 +2293,14 @@ def serve_mascot_idle() -> FileResponse:
     if not p.exists():
         raise HTTPException(status_code=404, detail="mascot image missing")
     return FileResponse(p, headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/media/mascot/idle_night")
+def serve_mascot_idle_night() -> FileResponse:
+    night_p = MASCOT_DIR / "idle_night.jpg"
+    if night_p.exists():
+        return FileResponse(night_p, headers={"Cache-Control": "no-cache"})
+    return serve_mascot_idle()
 
 
 @app.get("/media/mascot/preset/{preset_name}")

@@ -13,7 +13,9 @@
   var currentMascotState = "idle";
   var currentMascotName = "Muse";
   var currentMascotIdleUrl = "/media/mascot/idle";
-  var currentMascotVideos = { orb: false, working: false, done: false };
+  var currentMascotIdleNightUrl = "/media/mascot/idle_night";
+  var currentMascotHasNightIdle = false;
+  var currentMascotVideos = { orb: false, working: false, done: false, orb_night: false, working_night: false, done_night: false };
   var currentCity = "";
   var currentVideoSrc = "";
   var ambientTimer = null;
@@ -340,6 +342,8 @@
       if (lTheme) setText(lTheme, tLabel);
       applyBodyClasses();
       renderBottomBar();
+      applyMascotImages(activeIdleUrl(), currentMascotName);
+      syncMascotMedia(currentMascotState, false);
       if (window.LX04Bridge && window.LX04Bridge.setBrightness) {
         try {
           window.LX04Bridge.setBrightness(effective === "dark" ? nightBrightness : -1.0);
@@ -416,23 +420,41 @@
     } catch (e) {}
   }
 
+  function activeIdleUrl() {
+    if (currentThemeEff === "dark" && currentMascotHasNightIdle && currentMascotIdleNightUrl) {
+      return currentMascotIdleNightUrl;
+    }
+    return currentMascotIdleUrl;
+  }
+
+  function activeVideoSlot(baseSlot) {
+    var nightKey = baseSlot + "_night";
+    if (currentThemeEff === "dark" && currentMascotVideos && currentMascotVideos[nightKey]) {
+      return nightKey;
+    }
+    return baseSlot;
+  }
+
   function syncMascotMedia(state, ambientOnce) {
     var t = getActiveTargets();
     if (!t.vid || !t.img) {
       stopAllVideos();
       return;
     }
-    var hasOrb = !!(currentMascotVideos && currentMascotVideos.orb);
-    var hasWork = !!(currentMascotVideos && currentMascotVideos.working);
-    var hasDone = !!(currentMascotVideos && currentMascotVideos.done);
+    var orbSlot = activeVideoSlot("orb");
+    var workSlot = activeVideoSlot("working");
+    var doneSlot = activeVideoSlot("done");
+    var hasOrb = !!(currentMascotVideos && currentMascotVideos[orbSlot]);
+    var hasWork = !!(currentMascotVideos && currentMascotVideos[workSlot]);
+    var hasDone = !!(currentMascotVideos && currentMascotVideos[doneSlot]);
     if ((state === "listening" || state === "speaking") && hasOrb) {
-      playVideo(t.vid, t.img, "/media/mascot/video/orb", true);
+      playVideo(t.vid, t.img, "/media/mascot/video/" + orbSlot, true);
     } else if (state === "thinking" && hasWork) {
-      playVideo(t.vid, t.img, "/media/mascot/video/working", true);
+      playVideo(t.vid, t.img, "/media/mascot/video/" + workSlot, true);
     } else if (state === "done" && hasDone) {
-      playVideo(t.vid, t.img, "/media/mascot/video/done", false);
+      playVideo(t.vid, t.img, "/media/mascot/video/" + doneSlot, false);
     } else if (ambientOnce && currentView === "main" && hasOrb) {
-      playVideo(t.vid, t.img, "/media/mascot/video/orb", false);
+      playVideo(t.vid, t.img, "/media/mascot/video/" + orbSlot, false);
     } else {
       stopAllVideos();
     }
@@ -987,11 +1009,15 @@
       if (m0.media.idle_url && m0.media.idle_url !== currentMascotIdleUrl) {
         currentMascotIdleUrl = m0.media.idle_url;
       }
+      currentMascotHasNightIdle = !!m0.media.has_night_idle;
+      if (m0.media.idle_night_url && m0.media.idle_night_url !== currentMascotIdleNightUrl) {
+        currentMascotIdleNightUrl = m0.media.idle_night_url;
+      }
       if (m0.media.videos) {
         currentMascotVideos = m0.media.videos;
       }
     }
-    applyMascotImages(currentMascotIdleUrl, currentMascotName);
+    applyMascotImages(activeIdleUrl(), currentMascotName);
 
     // Clock & Date (Desk + Living)
     if (d.city && d.city !== currentCity) {

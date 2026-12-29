@@ -32,9 +32,12 @@ const CITY_PRESETS = [
 ];
 
 const VIDEO_SLOTS: { slot: MascotVideoSlot; label: string; desc: string }[] = [
-  { slot: 'orb', label: '聆听 / 待机光球', desc: 'listening / speaking / 待机轮播' },
-  { slot: 'working', label: '思考中动画', desc: 'thinking 状态循环播放' },
-  { slot: 'done', label: '完成动画', desc: 'done 状态播放一次' },
+  { slot: 'orb', label: '日间 · 光球/聆听', desc: 'listening / speaking / 待机' },
+  { slot: 'working', label: '日间 · 思考中', desc: 'thinking 状态循环播放' },
+  { slot: 'done', label: '日间 · 完成', desc: 'done 状态播放一次' },
+  { slot: 'orb_night', label: '夜间 · 光球/聆听', desc: '深色主题生效时自动切换' },
+  { slot: 'working_night', label: '夜间 · 思考中', desc: '深色主题生效时自动切换' },
+  { slot: 'done_night', label: '夜间 · 完成', desc: '深色主题生效时自动切换' },
 ];
 
 function cropSquareToDataUrl(file: File, size = 512): Promise<string> {
@@ -103,6 +106,7 @@ export function DisplayTab({
   const [newSvcScope, setNewSvcScope] = useState<'system' | 'user'>('system');
 
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const nightAvatarInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRefs = useRef<Partial<Record<MascotVideoSlot, HTMLInputElement | null>>>({});
 
   useEffect(() => {
@@ -169,7 +173,28 @@ export function DisplayTab({
     }
   };
 
-  const handleDeleteSlot = async (slot: 'idle' | MascotVideoSlot) => {
+  const handleUploadNightAvatar = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadingSlot('idle_night');
+    try {
+      const dataUrl = await cropSquareToDataUrl(file, 512);
+      const res = await uploadMascotAsset('idle_night', dataUrl);
+      if (!res.ok) {
+        onToast(res.error || '夜间头像上传失败', false);
+        return;
+      }
+      setMedia(res);
+      onRefreshDashboard();
+      onToast('夜间头像已上传，深色主题下自动切换');
+    } catch {
+      onToast('夜间头像处理或上传失败', false);
+    } finally {
+      setUploadingSlot('');
+      if (nightAvatarInputRef.current) nightAvatarInputRef.current.value = '';
+    }
+  };
+
+  const handleDeleteSlot = async (slot: 'idle' | 'idle_night' | MascotVideoSlot) => {
     setUploadingSlot(slot);
     try {
       const res = await deleteMascotAsset(slot);
@@ -321,12 +346,39 @@ export function DisplayTab({
             >
               {uploadingSlot === 'idle' ? '上传中…' : '上传自定义头像'}
             </GlassButton>
+            <input
+              ref={nightAvatarInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              style={{ display: 'none' }}
+              onChange={(e) => void handleUploadNightAvatar(e.target.files?.[0])}
+            />
+            <GlassButton
+              variant="glass"
+              size="sm"
+              disabled={uploadingSlot === 'idle_night'}
+              onClick={() => nightAvatarInputRef.current?.click()}
+              icon={<Upload size={14} />}
+            >
+              {uploadingSlot === 'idle_night' ? '上传中…' : media?.has_night_idle ? '替换夜间头像' : '上传夜间头像（可选）'}
+            </GlassButton>
+            {media?.has_night_idle && (
+              <GlassButton
+                variant="clear"
+                size="sm"
+                disabled={uploadingSlot === 'idle_night'}
+                onClick={() => void handleDeleteSlot('idle_night')}
+                icon={<Trash2 size={13} />}
+              >
+                移除夜间
+              </GlassButton>
+            )}
             <span className="control-desc">支持 JPG / PNG / WebP，浏览器自动裁切为 512×512</span>
           </div>
         </div>
 
         <div style={{ marginBottom: '14px' }}>
-          <div className="control-label" style={{ marginBottom: '4px' }}>可选：状态短视频（MP4，不传则使用静态图 + 呼吸光晕）</div>
+          <div className="control-label" style={{ marginBottom: '4px' }}>可选：昼 / 夜状态短视频（MP4，未传夜间版自动回退日间版）</div>
           <div className="tile-grid-3">
             {VIDEO_SLOTS.map(({ slot, label, desc }) => {
               const exists = Boolean(media?.videos?.[slot]);
@@ -388,6 +440,19 @@ export function DisplayTab({
             aria-label="待机自动播动效间隔"
           />
         </div>
+
+        <details style={{ marginTop: '12px', padding: '10px 12px', borderRadius: '12px', background: 'var(--surface-subtle)', border: '1px solid var(--border-subtle)' }}>
+          <summary style={{ cursor: 'pointer', fontSize: '12.5px', fontWeight: 700, color: 'var(--text-secondary)' }}>
+            💡 同机位防跳帧状态视频提示词模板（点击展开）
+          </summary>
+          <p className="control-desc" style={{ marginTop: '8px', lineHeight: 1.55, userSelect: 'text' }}>
+            生成多套状态视频时，请务必使用同一张首帧图片作为参考，并附上约束：
+            <br />
+            <code>Keep the camera completely locked, identical framing, identical character size, identical background and lighting. Smooth seamless loop starting and ending on the exact same neutral pose as the reference image.</code>
+            <br />
+            夜间版本只需在同一张首帧基础上将光线改为柔和台灯/夜灯冷色调即可，确保昼夜与状态切换不跳帧。
+          </p>
+        </details>
       </section>
 
       {/* Weather Location Card */}

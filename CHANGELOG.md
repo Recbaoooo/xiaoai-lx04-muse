@@ -3,6 +3,21 @@
 All notable changes to **xiaoai-lx04-muse** are documented in this file.
 Versioning follows **Semantic Versioning (`vMAJOR.MINOR.PATCH`)** — see the rules in [README.md](README.md#版本号规范versioning-rules).
 
+## [0.2.0] - 2026-12-29
+
+### Added
+- **Muse native original voice (`stream_tts`)**: `muse_voice_bridge.py` exposes loopback-only `127.0.0.1:18091` internal HTTP API calling `LinkSession.stream_tts(message_id)` (with `wake_vm()` when suspended and `edge-tts` fallback).
+- **On-demand morning/evening briefings & reverse panel control**: Added `musegadget` Drop-in Commands (`homelab-panel/muse-commands/lx04-cmd`, `lx04.briefing.json`, `lx04.panel.json`), loopback `/api/gadget/{briefing,panel}`, silent caching (`speak=false`) with instant on-demand playback (`POST /api/briefing/play`), cached briefing card in `/admin → 语音`, and custom-layout `briefing` button.
+- **Local voice Quick Actions**: Handles short local commands (`念一下今早的晨报`, `切换客厅模式`, `深色模式`, `停止播报`, `刷新面板`) without round-tripping to Muse cloud.
+- **Redesigned scrollable 800×480 voice/briefing overlay (`#view-voice`)**: Inherits custom desktop backgrounds & glass card tones (strict ES5 + Chrome 61 safe), touch scrolling with auto-locking countdown, font-size toggle, replay button, live `VoiceCall.barge_in()` button, and 4000-char reply buffer.
+- **Day/night mascot media slots**: Added optional `idle_night` portrait and `orb_night` / `working_night` / `done_night` MP4 video slots with automatic dark-theme switching and collapsible anti-drift prompt guide in `/admin → 面板`.
+- **DUMP-protected `AdminCommandReceiver` (`versionCode=10`)**: Handles `ADMIN_SET_SERVER`, `ADMIN_SET_TOKEN`, `ADMIN_SET_VOLUME`, and `ADMIN_RELOAD` guarded by `android.permission.DUMP`.
+- **Unified Systemless Magisk module builder**: `magisk-module/lx04-muse-os/` + `scripts/build-magisk-module.sh` + `scripts/install-magisk-module.sh` packs `LX04Panel` as `/system/priv-app/LX04Panel` with Systemless `.replace` masks for 10 bloatware dirs while preserving XiaoAi, MiHome, Bluetooth, and `MiVpmService`.
+- **Contract & fake-ADB tests**: Added `tests/check_contracts.py` (version/ES5/CSS/route/AGENTS/privacy assertions) and `tests/fake_adb.py` + `tests/test_deploy_scripts.py` (6 pre-flight & zero-mutation scenarios).
+
+### Fixed
+- **Far-field wake accuracy & ghost wake elimination**: Disabled Meta experimental synthetic `Hey Muse` detector by default (`meta_wake_enabled: false`), added `kws_use_default_zh` toggle to trim unused default keywords, tuned far-field AGC + 1s speech energy gate in `kws_engine.py`, passed dynamic `mic_threshold` to `VoiceCall`, and switched `VoiceBridgeClient.java` from `(ch0+ch1)/2` averaging to dual-mic hysteresis selection (prevents side-angle comb filtering).
+
 ## [0.1.2] - 2026-12-28
 
 ### Security

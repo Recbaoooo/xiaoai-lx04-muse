@@ -103,14 +103,14 @@ export function fetchMascotAssets(): Promise<MascotMediaStatus> {
 }
 
 export function uploadMascotAsset(
-  slot: 'idle' | MascotVideoSlot,
+  slot: 'idle' | 'idle_night' | MascotVideoSlot,
   dataUrl: string,
 ): Promise<{ ok: boolean; error?: string } & MascotMediaStatus> {
   return requestJson('POST', '/api/mascot/upload', { slot, data_url: dataUrl });
 }
 
 export async function deleteMascotAsset(
-  slot: 'idle' | MascotVideoSlot,
+  slot: 'idle' | 'idle_night' | MascotVideoSlot,
 ): Promise<{ ok: boolean; error?: string } & MascotMediaStatus> {
   const res = await fetch(`/api/mascot/${encodeURIComponent(slot)}`, { method: 'DELETE' });
   return (await res.json()) as { ok: boolean; error?: string } & MascotMediaStatus;

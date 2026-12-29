@@ -1,0 +1,6 @@
+id=lx04_muse_os
+name=XiaoAI LX04 Muse OS (Systemless)
+version=v0.2.0
+versionCode=200
+author=xiaoai-lx04-muse
+description=All-in-one Systemless package for XiaoAI LX04: installs LX04Panel as /system/priv-app, auto-grants permissions, masks non-essential /system and /vendor bloatware, and preserves XiaoAi, MiHome, Bluetooth, and MiVpmService.

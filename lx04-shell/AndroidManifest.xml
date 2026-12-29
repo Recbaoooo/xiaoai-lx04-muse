@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.lx04.homelabpanel"
-    android:versionCode="9"
-    android:versionName="0.1.2">
+    android:versionCode="10"
+    android:versionName="0.2.0">
 
     <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="26" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -22,6 +22,17 @@
             android:name=".PanelBridgeService"
             android:process=":bridge"
             android:exported="false" />
+        <receiver
+            android:name=".AdminCommandReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="com.lx04.homelabpanel.ADMIN_SET_SERVER" />
+                <action android:name="com.lx04.homelabpanel.ADMIN_SET_TOKEN" />
+                <action android:name="com.lx04.homelabpanel.ADMIN_SET_VOLUME" />
+                <action android:name="com.lx04.homelabpanel.ADMIN_RELOAD" />
+            </intent-filter>
+        </receiver>
         <activity
             android:name=".MainActivity"
             android:exported="true"

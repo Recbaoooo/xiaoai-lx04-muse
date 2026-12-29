@@ -111,7 +111,8 @@ export interface HomelabData {
 }
 
 export type MascotPreset = 'orb' | 'bot' | 'custom';
-export type MascotVideoSlot = 'orb' | 'working' | 'done';
+export type MascotVideoSlot = 'orb' | 'working' | 'done' | 'orb_night' | 'working_night' | 'done_night';
+export type MascotImageSlot = 'idle' | 'idle_night';
 
 export interface HomelabServiceDef {
   label: string;
@@ -137,8 +138,10 @@ export interface MascotMediaStatus {
   preset: MascotPreset;
   name: string;
   has_custom_idle: boolean;
+  has_night_idle?: boolean;
   videos: Record<MascotVideoSlot, boolean>;
   idle_url: string;
+  idle_night_url?: string;
   media_version: number;
 }
 

@@ -20,6 +20,7 @@ homelab-panel/.venv/
 homelab-panel/models/
 homelab-panel/admin-web/node_modules/
 lx04-shell/build/
+dist/
 __pycache__/
 *.py[cod]
 *.tmp
